@@ -21,6 +21,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../../src/config/firebase';
 import { useAuth } from '../../src/context/AuthContext';
+import { api } from '../../src/lib/api';
 import { StatusBar } from 'expo-status-bar';
 import { loadSyllabus, Syllabus } from '../../src/lib/studentData';
 import {
@@ -49,6 +50,8 @@ interface RemediationDoc {
   title?: string | null;
   guidance?: string | null;
   recommended_quiz_id?: string | null;
+  plan_id?: string | null;
+  progression_version?: number | null;
   class_id: string;
   class_label?: string | null;
   created_at?: any;
@@ -135,6 +138,44 @@ export default function StudentRemediationIndex() {
             (q: MasteryQuiz) => (q.status === 'published' || q.status === 'closed') && assignedToStudent(q, studentId)
           );
       });
+
+      // Protected assessments are intentionally absent from the shared
+      // quizzes collection. Preserve the existing mobile legacy-remediation
+      // entry point through the server's assignment-scoped content route.
+      const protectedLegacy = await Promise.all(remList
+        .filter((row) => row.plan_id && row.recommended_quiz_id && row.progression_version !== 1)
+        .map(async (row) => {
+          try {
+            const result = await api<{ quiz: MasteryQuiz }>('/api/remediations/assessment-content', {
+              method: 'POST',
+              body: {
+                assignment_id: row.id,
+                stage: 'legacy',
+                quiz_id: row.recommended_quiz_id,
+                class_id: row.class_id,
+              },
+            });
+            return { row, quiz: result.quiz };
+          } catch {
+            // The server remains authoritative; a locked, unpublished or
+            // stale assignment simply contributes no assessment to this view.
+            return null;
+          }
+        }));
+      for (const item of protectedLegacy) {
+        if (!item) continue;
+        const quiz = {
+          ...item.quiz,
+          _protectedRemediationAssessment: true,
+          _remediationAssignmentId: item.row.id,
+          _remediationStage: 'legacy',
+          assigned_to: [studentId],
+        } as MasteryQuiz;
+        qzMap[item.row.class_id] = [
+          ...(qzMap[item.row.class_id] ?? []).filter((existing) => existing.id !== quiz.id),
+          quiz,
+        ];
+      }
 
       const attByQuiz: AttemptsByQuiz = {};
       (attemptsSnap?.docs ?? []).forEach((d: any) => {
@@ -533,7 +574,14 @@ export default function StudentRemediationIndex() {
                                       onPress={() =>
                                         router.push({
                                           pathname: '/student/quiz-player',
-                                          params: { quizId: quiz.id, classId: rem.class_id },
+                                          params: {
+                                            quizId: quiz.id,
+                                            classId: rem.class_id,
+                                            ...(quiz._protectedRemediationAssessment ? {
+                                              assignmentId: String(quiz._remediationAssignmentId ?? ''),
+                                              remediationStage: 'legacy',
+                                            } : {}),
+                                          },
                                         })
                                       }
                                       className="bg-accent px-3.5 py-2 rounded-xl items-center justify-center shadow-sm"

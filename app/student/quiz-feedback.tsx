@@ -92,10 +92,19 @@ export default function QuizFeedback() {
           const attemptData = attemptSnap.data();
           setAttempt(attemptData);
 
-          const quizSnap = await getDoc(doc(db, 'quizzes', attemptData.quiz_id));
-          if (quizSnap.exists()) {
-            setQuiz(quizSnap.data());
+          let review: { quiz?: any; correct_answers?: Record<string, string> } | null = null;
+          let loadedQuiz: any = null;
+          if (attemptData.remediation_context_request?.stage === 'legacy') {
+            // A protected assessment cannot be read from the shared quiz
+            // collection after publication. The review endpoint authorizes
+            // this attempt and returns only its safe question snapshot/settings.
+            review = await api(`/api/quiz_attempts/${attemptId}/review`);
+            loadedQuiz = review?.quiz ?? null;
+          } else {
+            const quizSnap = await getDoc(doc(db, 'quizzes', attemptData.quiz_id));
+            if (quizSnap.exists()) loadedQuiz = quizSnap.data();
           }
+          if (loadedQuiz) setQuiz(loadedQuiz);
 
           /* How many attempts this student has *finished*, for the "release
              after their last attempt" rule. Counted rather than read off
@@ -129,9 +138,7 @@ export default function QuizFeedback() {
              quiz the migration has not reached still carries its keys inline,
              which correctAnswerText(q) reads as the fallback. */
           try {
-            const review = await api<{ correct_answers?: Record<string, string> }>(
-              `/api/quiz_attempts/${attemptId}/review`
-            );
+            review ??= await api(`/api/quiz_attempts/${attemptId}/review`);
             setCorrectAnswers(review?.correct_answers ?? {});
           } catch {
             /* Fallback covers it. */
