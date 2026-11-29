@@ -38,6 +38,16 @@ it('stores the actual selected class, never the first class in a shared quiz', a
   }));
 });
 
+it('includes remediation context only when supplied by the assigned remediation entry point', async () => {
+  await startAttempt({
+    ...input,
+    remediationContext: { assignment_id: 'plan-a__student', stage: 'legacy' },
+  });
+  expect(addDoc).toHaveBeenCalledWith('quiz_attempts', expect.objectContaining({
+    remediation_context_request: { assignment_id: 'plan-a__student', stage: 'legacy' },
+  }));
+});
+
 it('requires launch context even if only one array assignment exists', async () => {
   await expect(startAttempt({ ...input, classId: null, quiz: { id: 'quiz', class_ids: ['class-selected'] } }))
     .rejects.toThrow('assigned class');

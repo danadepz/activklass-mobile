@@ -72,12 +72,14 @@ export async function startAttempt({
   studentId,
   questions,
   attemptNumber,
+  remediationContext = null,
 }: {
   quiz: any;
   classId?: string | null;
   studentId: string;
   questions: { id: string }[];
   attemptNumber: number;
+  remediationContext?: { assignment_id: string; stage: string } | null;
 }) {
   // Keep the class the student actually launched from. Array order is not
   // enrollment or launch context: a shared quiz may list another class first.
@@ -108,6 +110,7 @@ export async function startAttempt({
     reopen_count: 0,
     focus_events: [],
     focus_events_dropped: 0,
+    ...(remediationContext ? { remediation_context_request: remediationContext } : {}),
   });
 
   const snap = await getDoc(ref);

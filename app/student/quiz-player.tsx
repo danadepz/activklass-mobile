@@ -33,7 +33,7 @@ import {
   startAttempt,
   unlockThenStart,
 } from '../../src/lib/attemptSession';
-import { ApiError } from '../../src/lib/api';
+import { ApiError, api } from '../../src/lib/api';
 import { useThemeColors } from '../../src/theme';
 
 /**
@@ -90,7 +90,7 @@ export default function QuizPlayer() {
   useRequireAuth();
   const c = useThemeColors();
   const router = useRouter();
-  const { quizId, classId } = useLocalSearchParams();
+  const { quizId, classId, assignmentId, remediationStage } = useLocalSearchParams();
 
   const [quiz, setQuiz] = useState<any>(null);
   /* Every attempt this student has on this quiz, open ones included. The count
@@ -133,9 +133,30 @@ export default function QuizPlayer() {
 
     const fetchQuiz = async () => {
       try {
-        const docSnap = await getDoc(doc(db, 'quizzes', quizId as string));
-        if (docSnap && docSnap.exists()) {
-          const quizData = docSnap.data();
+        const protectedAssignmentId = typeof assignmentId === 'string' ? assignmentId : null;
+        const protectedStage = typeof remediationStage === 'string' ? remediationStage : null;
+        let quizData: any = null;
+        if (protectedAssignmentId && protectedStage === 'legacy' && typeof classId === 'string') {
+          const result = await api<{ quiz: any }>('/api/remediations/assessment-content', {
+            method: 'POST',
+            body: {
+              assignment_id: protectedAssignmentId,
+              stage: protectedStage,
+              quiz_id: quizId as string,
+              class_id: classId,
+            },
+          });
+          quizData = {
+            ...result.quiz,
+            _protectedRemediationAssessment: true,
+            _remediationAssignmentId: protectedAssignmentId,
+            _remediationStage: protectedStage,
+          };
+        } else {
+          const docSnap = await getDoc(doc(db, 'quizzes', quizId as string));
+          if (docSnap?.exists()) quizData = docSnap.data();
+        }
+        if (quizData) {
           setQuiz(quizData);
           const limitMinutes = quizData.time_limit_minutes ?? quizData.time_limit ?? null;
           setTimeLeft(limitMinutes != null ? Number(limitMinutes) * 60 : null);
@@ -169,7 +190,7 @@ export default function QuizPlayer() {
 
     fetchQuiz();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quizId]);
+  }, [quizId, classId, assignmentId, remediationStage]);
 
   /* Countdown measured against the deadline the server stamped on the
      attempt, re-derived every tick rather than counted down from a number held
@@ -364,6 +385,9 @@ export default function QuizPlayer() {
             studentId: uid,
             questions,
             attemptNumber,
+            remediationContext: typeof assignmentId === 'string' && remediationStage === 'legacy'
+              ? { assignment_id: assignmentId, stage: 'legacy' }
+              : null,
           }),
       });
       setAttempt(created);
