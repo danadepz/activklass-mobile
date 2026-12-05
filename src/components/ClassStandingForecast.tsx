@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, ActivityIndicator } from 'react-native';
+import { View, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { predictRisk, riskReasons, READABLE_FEATURE, RiskResult } from '../lib/risk';
 import {
   attendanceTrendFromLog,
@@ -9,6 +10,7 @@ import {
   quizDueDates,
   quizTrendFromAttempts,
 } from '../lib/riskSignals';
+import { useThemeColors } from '../theme';
 
 interface ClassStandingForecastProps {
   studentId?: string;
@@ -28,6 +30,78 @@ interface ClassStandingForecastProps {
   label?: string;
 }
 
+interface RowProps {
+  title: string;
+  summary: string;
+  /** Verdict pill. Only a scored projection has one. */
+  badge?: { text: string; tone: 'warn' | 'ok' };
+  /** Shown at the right instead of the chevron (the loading spinner). */
+  trailing?: React.ReactNode;
+  /** The full explanation. Omitted = the row does not expand. */
+  children?: React.ReactNode;
+}
+
+/**
+ * One class's projection as a single list row: class name, a one-line status
+ * and, for a scored projection, its verdict. Everything else -- the full
+ * explanation, the indicators still needed, what is driving the result --
+ * opens under it on tap. The dashboard stacks one per class, so ten classes
+ * with the full text each made the screen several thousand pixels long.
+ */
+function ForecastRow({ title, summary, badge, trailing, children }: RowProps) {
+  const c = useThemeColors();
+  const [expanded, setExpanded] = useState(false);
+  const expandable = children != null;
+
+  const head = (
+    <>
+      <View className="flex-1 pr-3">
+        <Text className="text-ink text-sm font-semibold" numberOfLines={1}>{title}</Text>
+        <Text className="text-ink-muted text-xs mt-0.5 leading-snug" numberOfLines={2}>{summary}</Text>
+      </View>
+      {badge && (
+        <View
+          className={`px-2 py-0.5 rounded-md mr-2 ${
+            badge.tone === 'warn' ? 'bg-amber-500/10' : 'bg-emerald-500/10'
+          }`}
+        >
+          <Text
+            className={`text-[11px] font-semibold ${
+              badge.tone === 'warn' ? 'text-amber-500' : 'text-emerald-500'
+            }`}
+          >
+            {badge.text}
+          </Text>
+        </View>
+      )}
+      {trailing ??
+        (expandable && (
+          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={c.inkFaint} />
+        ))}
+    </>
+  );
+
+  return (
+    <View className="border-b border-hairline">
+      {expandable ? (
+        <TouchableOpacity
+          onPress={() => setExpanded((v) => !v)}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          accessibilityHint={expanded ? 'Hides the details' : 'Shows the details'}
+          className="flex-row items-center px-4 py-3 min-h-[56px]"
+        >
+          {head}
+        </TouchableOpacity>
+      ) : (
+        <View className="flex-row items-center px-4 py-3 min-h-[56px]">{head}</View>
+      )}
+      {expandable && expanded && <View className="px-4 pb-4">{children}</View>}
+    </View>
+  );
+}
+
 export default function ClassStandingForecast({
   studentId,
   grade,
@@ -41,7 +115,10 @@ export default function ClassStandingForecast({
   excusedQuizIds,
   label,
 }: ClassStandingForecastProps) {
-  const heading = label ? `Projected Standing · ${label}` : 'Projected Standing';
+  // The dashboard heads the whole list "Projected Standing", so each row only
+  // needs its class name.
+  const title = label ?? 'Projected Standing';
+  const c = useThemeColors();
   const [data, setData] = useState<RiskResult | null>(null);
   const [loading, setLoading] = useState<boolean>(Boolean(studentId));
   const [error, setError] = useState(false);
@@ -109,13 +186,11 @@ export default function ClassStandingForecast({
 
   if (loading) {
     return (
-      <View className="bg-surface border border-hairline rounded-2xl p-4 my-2">
-        <Text className="text-ink font-bold text-sm">{heading}</Text>
-        <View className="flex-row items-center gap-2 mt-2">
-          <ActivityIndicator size="small" color="#6366f1" />
-          <Text className="text-ink-faint text-xs">Computing projection…</Text>
-        </View>
-      </View>
+      <ForecastRow
+        title={title}
+        summary="Computing projection…"
+        trailing={<ActivityIndicator size="small" color={c.accent} />}
+      />
     );
   }
 
@@ -124,26 +199,30 @@ export default function ClassStandingForecast({
   if (data.status === 'insufficient_data') {
     const missing = (data.missing ?? []).map((feature) => READABLE_FEATURE[feature] ?? feature);
     return (
-      <View className="bg-surface border border-hairline rounded-2xl p-4 my-2">
-        <Text className="text-ink font-bold text-sm">{heading}</Text>
-        <Text accessibilityRole="text" className="text-ink-muted text-xs mt-2 leading-relaxed">
-          Not enough recorded academic information to estimate risk yet. This projection needs all six indicators.
-          {missing.length ? ` Still needed: ${missing.join(', ')}.` : ''}
+      <ForecastRow title={title} summary="Not enough recorded academic information yet">
+        <Text className="text-ink-muted text-xs leading-relaxed">
+          A risk estimate needs all six indicators, so none can be made for this class yet.
         </Text>
-        <Text className="text-ink-faint text-[10px] mt-2">
+        {missing.length > 0 && (
+          <View className="mt-2.5">
+            <Text className="text-ink-soft text-xs font-semibold mb-1">Still needed</Text>
+            {missing.map((m) => (
+              <View key={m} className="flex-row items-start gap-2 mt-0.5">
+                <Text className="text-ink-faint text-xs">•</Text>
+                <Text className="text-ink-muted text-xs flex-1 leading-snug">{m}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+        <Text className="text-ink-faint text-[11px] mt-2.5">
           No risk score or on-track status is available.
         </Text>
-      </View>
+      </ForecastRow>
     );
   }
 
   if (data.status === 'model_unavailable') {
-    return (
-      <View className="bg-surface border border-hairline rounded-2xl p-4 my-2">
-        <Text className="text-ink font-bold text-sm">{heading}</Text>
-        <Text className="text-ink-muted text-xs mt-2">The prediction service is unavailable right now.</Text>
-      </View>
-    );
+    return <ForecastRow title={title} summary="The prediction service is unavailable right now." />;
   }
 
   const supplied = data.supplied ?? [];
@@ -152,48 +231,31 @@ export default function ClassStandingForecast({
   const isAtRisk = data.atRisk;
 
   return (
-    <View className="bg-surface border border-hairline rounded-2xl p-4 my-2">
-      <Text className="text-ink font-bold text-sm">{heading}</Text>
-      <Text className="text-ink-muted text-xs mt-1 leading-relaxed">
+    <ForecastRow
+      title={title}
+      summary={
+        isAtRisk
+          ? 'There is still time to improve this.'
+          : 'Keep going — attendance and quiz scores are what move this most.'
+      }
+      badge={isAtRisk ? { text: 'Needs attention', tone: 'warn' } : { text: 'On track', tone: 'ok' }}
+    >
+      <Text className="text-ink-muted text-xs leading-relaxed">
         A projection, not a grade. It looks at where your attendance and scores are heading, so it
         can change well before your grade does.
       </Text>
 
-      {/* Status banner */}
-      <View
-        className={`mt-3 p-3.5 rounded-xl border flex-row items-center gap-3 ${
-          isAtRisk
-            ? 'bg-amber-500/10 border-amber-500/30'
-            : 'bg-emerald-500/10 border-emerald-500/30'
-        }`}
-      >
-        <Text
-          className={`text-lg font-bold ${
-            isAtRisk ? 'text-amber-500' : 'text-emerald-500'
-          }`}
-        >
-          {isAtRisk ? 'Needs attention' : 'On track'}
-        </Text>
-        <Text className="text-ink-soft text-xs flex-1 leading-tight">
-          {isAtRisk
-            ? 'There is still time to improve this.'
-            : 'Keep going — attendance and quiz scores are what move this most.'}
-        </Text>
-      </View>
-
       {/* Actionable reasons */}
       {reasons.length > 0 && (
-        <View className="mt-3.5 pt-3 border-t border-hairline">
-          <Text className="text-ink text-xs font-bold mb-2">What’s driving this</Text>
-          <View className="space-y-1.5 pl-1">
-            {reasons.map((reason, ri) => (
-              <View key={ri} className="flex-row items-start gap-2">
-                <Text className="text-amber-500 text-xs">•</Text>
-                <Text className="text-ink-muted text-xs flex-1 leading-snug">{reason}</Text>
-              </View>
-            ))}
-          </View>
-          <Text className="text-ink-faint text-[10px] mt-2 leading-normal">
+        <View className="mt-3">
+          <Text className="text-ink-soft text-xs font-semibold mb-1">What’s driving this</Text>
+          {reasons.map((reason, ri) => (
+            <View key={ri} className="flex-row items-start gap-2 mt-0.5">
+              <Text className="text-amber-500 text-xs">•</Text>
+              <Text className="text-ink-muted text-xs flex-1 leading-snug">{reason}</Text>
+            </View>
+          ))}
+          <Text className="text-ink-faint text-[11px] mt-2 leading-normal">
             Talking to your teacher about any one of these is a good next step.
           </Text>
         </View>
@@ -201,16 +263,16 @@ export default function ClassStandingForecast({
 
       {/* Basis indicators */}
       {supplied.length > 0 && (
-        <Text className="text-ink-faint text-[10px] mt-3">
+        <Text className="text-ink-faint text-[11px] mt-3">
           Based on {supplied.map((f) => READABLE_FEATURE[f] ?? f).join(', ')}.
         </Text>
       )}
 
       {lowCoverage && (
-        <Text className="text-ink-faint text-[10px] font-mono mt-1">
+        <Text className="text-ink-faint text-[11px] mt-1">
           Only part of your record is available, so treat this loosely.
         </Text>
       )}
-    </View>
+    </ForecastRow>
   );
 }
