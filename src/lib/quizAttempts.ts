@@ -82,6 +82,24 @@ export function openAttempt(attempts: Attempt[] = []): Attempt | null {
 }
 
 /**
+ * One device per sitting (tester report: a quiz finished on the web still
+ * offered "Resume" on the phone). An attempt records the device that opened
+ * it (`device_id`, `device_kind`, written at Start and frozen by
+ * firestore.rules); any other device is turned away until it is submitted or a
+ * teacher discards it. Returns that other device's kind, or null when this
+ * device may continue. An attempt opened before this existed carries no device
+ * and stays open anywhere. Same answers as the web's (portParity.test.js).
+ */
+export function attemptOnOtherDevice(
+  attempt: Attempt | null | undefined,
+  deviceId: string | null | undefined,
+): 'web' | 'mobile' | 'device' | null {
+  if (!attempt || attempt.status !== IN_PROGRESS) return null;
+  if (!attempt.device_id || !deviceId || attempt.device_id === deviceId) return null;
+  return attempt.device_kind === 'web' || attempt.device_kind === 'mobile' ? attempt.device_kind : 'device';
+}
+
+/**
  * How many attempts this student may take.
  *
  * `extra_attempts` is the per-student grant a teacher makes when a connection

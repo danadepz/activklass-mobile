@@ -96,7 +96,9 @@ export default function StudentLayout() {
           tab, which is why the bar was showing "quiz-pla...", "quiz-fee..." and
           "class/[c..." squeezed in beside the four real ones. */}
       <Tabs.Screen name="notifications" options={{ href: null }} />
-      <Tabs.Screen name="quiz-player" options={{ href: null }} />
+      {/* Full screen while sitting a quiz (tester report): no tab bar to tap
+          away from it mid-attempt. The player gives its own way back. */}
+      <Tabs.Screen name="quiz-player" options={{ href: null, tabBarStyle: { display: 'none' } }} />
       <Tabs.Screen name="quiz-feedback" options={{ href: null }} />
       <Tabs.Screen name="class/[classId]" options={{ href: null }} />
       <Tabs.Screen
