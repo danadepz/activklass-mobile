@@ -36,6 +36,39 @@ interface ClassItem {
 /** Minimum gap between focus refreshes of the forecast evidence. */
 const FOCUS_REFRESH_MS = 30_000;
 
+/* How many rows each list shows before "Show all". A student in ten classes
+   had ten full-height forecast cards and ten class cards stacked on one
+   screen; the rest are one tap away, never dropped. */
+const FORECAST_PREVIEW = 3;
+const CLASS_PREVIEW = 4;
+
+function SectionHeader({ title }: { title: string }) {
+  return (
+    <Text className="text-ink-soft text-xs font-bold uppercase tracking-wider mt-7 mb-2.5">
+      {title}
+    </Text>
+  );
+}
+
+/** The "Show all (n)" / "Show fewer" row at the foot of a grouped list. */
+function ShowAllToggle({ expanded, total, onPress }: { expanded: boolean; total: number; onPress: () => void }) {
+  const c = useThemeColors();
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityState={{ expanded }}
+      className="flex-row items-center justify-center py-3 min-h-[44px]"
+    >
+      <Text className="text-accent-text text-xs font-semibold mr-1">
+        {expanded ? 'Show fewer' : `Show all (${total})`}
+      </Text>
+      <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={c.accentText} />
+    </TouchableOpacity>
+  );
+}
+
 export default function StudentDashboard() {
   useRequireAuth();
   const c = useThemeColors();
@@ -47,7 +80,9 @@ export default function StudentDashboard() {
   const [pendingGuardians, setPendingGuardians] = useState<GuardianLinkDoc[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [consentBusy, setConsentBusy] = useState<string | null>(null);
-  
+  const [showAllForecasts, setShowAllForecasts] = useState(false);
+  const [showAllClasses, setShowAllClasses] = useState(false);
+
   const [loading, setLoading] = useState(true);
   /* Read from Firestore, not invented. These were useState(90) and
      useState(96) with nothing ever setting them, so every student saw the
@@ -228,8 +263,9 @@ export default function StudentDashboard() {
   };
 
   // Circular progress dimensions
-  const radius = 50;
-  const strokeWidth = 10;
+  const ringSize = 96;
+  const radius = 40;
+  const strokeWidth = 8;
   const circumference = 2 * Math.PI * radius;
   /* A percentage grade fills the ring. A CHED point-scale average (1.0-5.0,
      lower is better) would read as an almost-empty circle, so it draws none. */
@@ -237,13 +273,22 @@ export default function StudentDashboard() {
     overallGrade != null && overallGrade > 5 ? Math.min(overallGrade / 100, 1) : null;
   const strokeDashoffset = circumference - (ringRatio ?? 0) * circumference;
 
+  const visibleForecasts =
+    forecasts && !showAllForecasts ? forecasts.slice(0, FORECAST_PREVIEW) : forecasts;
+  const visibleClasses = showAllClasses ? classes : classes.slice(0, CLASS_PREVIEW);
+
   return (
-    <SafeAreaView className="flex-1 bg-canvas">
+    // Top edge only: the tab bar already sits above the system navigation bar,
+    // so a bottom inset here just leaves an empty strip above the tabs.
+    <SafeAreaView edges={['top']} className="flex-1 bg-canvas">
       <StatusBar style="auto" />
-      <ScrollView className="flex-1 px-6 py-4">
-        
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 }}
+      >
+
         {/* Welcome Header */}
-        <View className="flex-row justify-between items-center mt-6">
+        <View className="flex-row justify-between items-center mt-4">
           <View>
             <Text className="text-ink-muted text-xs font-semibold uppercase tracking-widest">{getGreeting()}</Text>
             <Text className="text-ink text-2xl font-extrabold font-sans mt-1">
@@ -275,10 +320,10 @@ export default function StudentDashboard() {
         </View>
 
         {/* Circular Progress & Metrics Card */}
-        <View className="bg-surface border border-hairline rounded-3xl p-6 mt-6 flex-row items-center justify-between shadow-xl">
+        <View className="bg-surface border border-hairline rounded-2xl p-5 mt-5 flex-row items-center justify-between">
           <View className="flex-1 pr-4">
             <Text className="text-ink-muted text-xs font-bold uppercase tracking-wider">Overall Academic Standing</Text>
-            <Text className="text-ink text-2xl font-extrabold font-sans mt-2">
+            <Text className="text-ink text-xl font-extrabold font-sans mt-1.5">
               {standingLabel(overallGrade)}
             </Text>
             <Text className="text-ink-faint text-xs mt-1">
@@ -287,21 +332,21 @@ export default function StudentDashboard() {
                 : 'No attendance recorded yet.'}
             </Text>
           </View>
-          
+
           {/* Animated Circular SVG */}
           <View className="items-center justify-center relative">
-            <Svg width="120" height="120" viewBox="0 0 120 120">
+            <Svg width={ringSize} height={ringSize} viewBox={`0 0 ${ringSize} ${ringSize}`}>
               <Circle
-                cx="60"
-                cy="60"
+                cx={ringSize / 2}
+                cy={ringSize / 2}
                 r={radius}
                 stroke={c.track}
                 strokeWidth={strokeWidth}
                 fill="none"
               />
               <Circle
-                cx="60"
-                cy="60"
+                cx={ringSize / 2}
+                cy={ringSize / 2}
                 r={radius}
                 stroke="#6366f1"
                 strokeWidth={strokeWidth}
@@ -309,11 +354,11 @@ export default function StudentDashboard() {
                 strokeDasharray={circumference}
                 strokeDashoffset={strokeDashoffset}
                 strokeLinecap="round"
-                transform="rotate(-90 60 60)"
+                transform={`rotate(-90 ${ringSize / 2} ${ringSize / 2})`}
               />
             </Svg>
             <View className="absolute items-center justify-center">
-              <Text className="text-ink text-xl font-black">
+              <Text className="text-ink text-lg font-black">
                 {overallGrade != null ? (ringRatio != null ? `${overallGrade}%` : overallGrade) : "—"}
               </Text>
               <Text className="text-ink-faint text-[9px] uppercase font-bold tracking-widest mt-0.5">Average</Text>
@@ -321,35 +366,10 @@ export default function StudentDashboard() {
           </View>
         </View>
 
-        {/* Projected Academic Standing (Early-Warning Model) */}
-        {profile?.id && (
-          <View key="projected-standing-wrapper" className="mt-4">
-            {forecasts == null ? (
-              <Text className="text-ink-faint text-xs">Loading your class evidence…</Text>
-            ) : (
-              forecasts.map((f) => (
-                <ClassStandingForecast
-                  key={`${profile.id}-${f.classId}`}
-                  label={classes.find((cl) => cl.id === f.classId)?.subject}
-                  studentId={f.studentId}
-                  grade={f.grade}
-                  attendanceRate={f.attendanceRate}
-                  quizAverage={f.quizAverage}
-                  attendanceLog={f.attendanceLog}
-                  attempts={f.attempts}
-                  quizzes={f.quizzes}
-                  assessments={f.assessments}
-                  attemptedQuizIds={f.attemptedQuizIds}
-                  excusedQuizIds={f.excusedQuizIds}
-                />
-              ))
-            )}
-          </View>
-        )}
-
-        {/* Consent Alert Banner (Conditional) */}
+        {/* Consent Alert Banner (Conditional). Above the lists: it is the one
+            thing on this screen that waits on the student. */}
         {pendingGuardians.map((link) => (
-          <View key={link.link_id} className="bg-amber-950/20 border border-amber-900/30 rounded-2xl p-5 mt-5">
+          <View key={link.link_id} className="bg-amber-950/20 border border-amber-900/30 rounded-xl p-4 mt-4">
             <View className="flex-row items-center mb-2">
               <Ionicons name="shield-checkmark-outline" size={15} color={c.warning} style={{ marginRight: 6 }} />
               <Text className="text-warning text-xs font-extrabold uppercase tracking-wider">
@@ -391,7 +411,7 @@ export default function StudentDashboard() {
           <TouchableOpacity
             activeOpacity={0.9}
             onPress={() => router.push('/student/remediation')}
-            className="bg-indigo-950/20 border border-accent/30 rounded-2xl p-5 mt-5 flex-row items-center justify-between"
+            className="bg-indigo-950/20 border border-accent/30 rounded-xl p-4 mt-4 flex-row items-center justify-between"
           >
             <View className="flex-1 pr-3">
               <View className="flex-row items-center mb-1">
@@ -408,43 +428,97 @@ export default function StudentDashboard() {
           </TouchableOpacity>
         )}
 
+        {/* Projected Academic Standing (Early-Warning Model). One grouped
+            list, one row per class; each row opens to its full explanation. */}
+        {profile?.id && (
+          <View key="projected-standing-wrapper">
+            <SectionHeader title="Projected Standing" />
+            {forecasts == null ? (
+              <Text className="text-ink-faint text-xs">Loading your class evidence…</Text>
+            ) : forecasts.length > 0 ? (
+              <View className="bg-surface border border-hairline rounded-xl overflow-hidden">
+                {/* -1 tucks the last row's divider under the container edge. */}
+                <View style={{ marginBottom: -1 }}>
+                  {visibleForecasts!.map((f) => (
+                    <ClassStandingForecast
+                      key={`${profile.id}-${f.classId}`}
+                      label={classes.find((cl) => cl.id === f.classId)?.subject}
+                      studentId={f.studentId}
+                      grade={f.grade}
+                      attendanceRate={f.attendanceRate}
+                      quizAverage={f.quizAverage}
+                      attendanceLog={f.attendanceLog}
+                      attempts={f.attempts}
+                      quizzes={f.quizzes}
+                      assessments={f.assessments}
+                      attemptedQuizIds={f.attemptedQuizIds}
+                      excusedQuizIds={f.excusedQuizIds}
+                    />
+                  ))}
+                </View>
+                {forecasts.length > FORECAST_PREVIEW && (
+                  <ShowAllToggle
+                    expanded={showAllForecasts}
+                    total={forecasts.length}
+                    onPress={() => setShowAllForecasts((v) => !v)}
+                  />
+                )}
+              </View>
+            ) : null}
+          </View>
+        )}
+
         {/* Classes Section Header */}
-        <Text className="text-ink-soft text-xs font-bold uppercase tracking-wider mt-8 mb-4">
-          My Active Classes ({classes.length})
-        </Text>
+        <SectionHeader title={`My Active Classes (${classes.length})`} />
 
         {loading ? (
           <ActivityIndicator size="small" color="#6366f1" className="my-8" />
         ) : classes.length === 0 ? (
-          <View className="bg-surface/40 border border-hairline rounded-2xl p-8 items-center justify-center my-4">
+          <View className="bg-surface/40 border border-hairline rounded-xl p-6 items-center justify-center">
             <Text className="text-ink-faint text-sm font-semibold">Not enrolled in any classes yet.</Text>
             <Text className="text-ink-faint text-xs text-center mt-2 leading-relaxed">
               Ask your teacher to add your email address to the class section roster on the web portal.
             </Text>
           </View>
         ) : (
-          <View className="space-y-4 mb-10">
-            {classes.map((cls) => (
-              <TouchableOpacity
-                key={cls.id}
-                onPress={() => router.push(`/student/class/${cls.id}`)}
-                activeOpacity={0.8}
-                className="bg-surface border border-hairline p-5 rounded-2xl mt-4"
-              >
-                <View className="flex-row justify-between items-start">
-                  <View>
-                    <Text className="text-accent-text text-xs font-bold uppercase tracking-wider">
+          <View className="bg-surface border border-hairline rounded-xl overflow-hidden">
+            <View style={{ marginBottom: -1 }}>
+              {visibleClasses.map((cls) => (
+                <TouchableOpacity
+                  key={cls.id}
+                  onPress={() => router.push(`/student/class/${cls.id}`)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  className="flex-row items-center px-4 py-3 border-b border-hairline"
+                >
+                  <View className="flex-1 pr-3">
+                    <Text
+                      className="text-accent-text text-[11px] font-semibold uppercase tracking-wider"
+                      numberOfLines={1}
+                    >
                       {[cls.grade_level, cls.section].filter(Boolean).join(" · ") || "Class"}
                     </Text>
-                    <Text className="text-ink text-lg font-bold font-sans mt-1">{cls.subject}</Text>
-                    <Text className="text-ink-muted text-xs mt-2">Instructor: {cls.teacher_name}</Text>
+                    <Text className="text-ink text-[15px] font-semibold font-sans mt-0.5" numberOfLines={1}>
+                      {cls.subject}
+                    </Text>
+                    <Text className="text-ink-muted text-xs mt-0.5" numberOfLines={1}>
+                      Instructor: {cls.teacher_name}
+                    </Text>
                   </View>
-                  <View className="bg-accent/10 px-3 py-1.5 rounded-lg">
-                    <Text className="text-accent-text text-[10px] font-bold uppercase">{cls.school_year}</Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            ))}
+                  {cls.school_year ? (
+                    <Text className="text-ink-faint text-[11px] font-medium mr-2">{cls.school_year}</Text>
+                  ) : null}
+                  <Ionicons name="chevron-forward" size={16} color={c.inkFaint} />
+                </TouchableOpacity>
+              ))}
+            </View>
+            {classes.length > CLASS_PREVIEW && (
+              <ShowAllToggle
+                expanded={showAllClasses}
+                total={classes.length}
+                onPress={() => setShowAllClasses((v) => !v)}
+              />
+            )}
           </View>
         )}
 

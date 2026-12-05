@@ -248,7 +248,7 @@ export default function StudentRemediationIndex() {
   const studentUid = auth.currentUser?.uid || profile?.id || '';
 
   return (
-    <SafeAreaView className="flex-1 bg-canvas">
+    <SafeAreaView edges={['top']} className="flex-1 bg-canvas">
       <StatusBar style="auto" />
       <View className="flex-1 px-5 pt-3 pb-2">
         {/* Header */}

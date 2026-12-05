@@ -1,6 +1,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAuth } from '../../src/hooks/useRequireAuth';
 import { useAuth } from '../../src/context/AuthContext';
 import { useThemeColors } from '../../src/theme';
@@ -15,6 +16,10 @@ export default function StudentLayout() {
   // The bar takes colours as props, so it cannot follow the class-based
   // palette and stayed black the first time light mode was switched on.
   const c = useThemeColors();
+  // A fixed height overrides the bar's own safe-area padding, so on an
+  // edge-to-edge Android screen the system back/home/recents buttons were
+  // drawn on top of the tab labels. Grow the bar by the inset instead.
+  const insets = useSafeAreaInsets();
 
   const tabListener = {
     tabPress: (e: any) => {
@@ -33,8 +38,8 @@ export default function StudentLayout() {
           : {
               backgroundColor: c.surface,
               borderTopColor: c.hairline,
-              height: 60,
-              paddingBottom: 8,
+              height: 60 + insets.bottom,
+              paddingBottom: 8 + insets.bottom,
               paddingTop: 8,
             },
         tabBarActiveTintColor: c.accentText,
