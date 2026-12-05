@@ -81,6 +81,9 @@ export default function QuizFeedback() {
   const [loading, setLoading] = useState(true);
   const [attemptCount, setAttemptCount] = useState(1);
   const [correctAnswers, setCorrectAnswers] = useState<Record<string, string>>({});
+  // Why the result cannot be shown. Without it a missing quiz or a failed
+  // read left the spinner up for good, with no way back.
+  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     if (!attemptId) return;
@@ -104,7 +107,12 @@ export default function QuizFeedback() {
             const quizSnap = await getDoc(doc(db, 'quizzes', attemptData.quiz_id));
             if (quizSnap.exists()) loadedQuiz = quizSnap.data();
           }
-          if (loadedQuiz) setQuiz(loadedQuiz);
+          if (loadedQuiz) {
+            setQuiz(loadedQuiz);
+          } else {
+            setFailed('This quiz is no longer available, so its result cannot be shown. Ask your teacher if you need your score.');
+            return;
+          }
 
           /* How many attempts this student has *finished*, for the "release
              after their last attempt" rule. Counted rather than read off
@@ -149,7 +157,7 @@ export default function QuizFeedback() {
         }
       } catch (e) {
         console.error(e);
-        Alert.alert('Error', 'Failed to retrieve assessment feedback data.');
+        setFailed('Your result could not be loaded. Check your connection and try again.');
       } finally {
         setLoading(false);
       }
@@ -157,6 +165,23 @@ export default function QuizFeedback() {
 
     fetchAttemptAndQuiz();
   }, [attemptId, router]);
+
+  if (!loading && failed) {
+    return (
+      <SafeAreaView className="flex-1 bg-canvas items-center justify-center px-8">
+        <Ionicons name="alert-circle-outline" size={28} color={c.inkMuted} />
+        <Text className="text-ink text-base font-bold mt-3 text-center">Result unavailable</Text>
+        <Text className="text-ink-muted text-sm mt-2 text-center leading-relaxed">{failed}</Text>
+        <TouchableOpacity
+          onPress={() => (router.canGoBack?.() ? router.back() : router.replace('/student/dashboard'))}
+          accessibilityRole="button"
+          className="mt-6 px-5 py-3 rounded-xl border border-hairline"
+        >
+          <Text className="text-ink text-sm font-bold">Go back</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
 
   if (loading || !attempt || !quiz) {
     return (
