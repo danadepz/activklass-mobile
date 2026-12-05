@@ -14,7 +14,8 @@ import { loadSyllabus } from '../../../src/lib/studentData';
 import { studentAnnouncementsQuery } from '../../../src/lib/studentAnnouncements';
 import { attemptsAllowedFor, attemptsLabel, finishedAttempts, openAttempt } from '../../../src/lib/quizAttempts';
 import { STATE_BADGE, describeWindow, formatDay, formatTime, fromQuiz, parseWindowDate } from '../../../src/lib/deliverables';
-import { RESOURCE_META, markdownToPlain, resourceState } from '../../../src/lib/scaffolding';
+import { RESOURCE_META, markdownToPlain, quizTotalPoints, resourceState } from '../../../src/lib/scaffolding';
+import { feedbackVisibility } from '../../../src/lib/quizFeedback';
 import TaskSubmitBox from '../../../src/components/TaskSubmitBox';
 
 /** activklass-web lib/deliverables.js KIND_LABEL -- the same word on both. */
@@ -797,6 +798,17 @@ export default function StudentClassDetail() {
                 const canTake = quiz.status === 'published' && (live || used < allowed);
                 const startable = canTake && window.state !== 'scheduled' && window.state !== 'closed';
                 const minutes = quiz.time_limit_minutes || quiz.time_limit;
+                // Scores, gated by the same release rule the result screen
+                // applies -- a quiz whose teacher holds results back says why
+                // instead of leaking the number here.
+                const visible = feedbackVisibility({ quiz, attemptCount: used });
+                const outOf = (a: any) => a?.total_possible ?? quiz.total_possible ?? quizTotalPoints(quiz);
+                const scoredAttempts = finished.filter((a: any) => a.total_score != null);
+                const best = scoredAttempts.length
+                  ? scoredAttempts.reduce((top: any, a: any) => (a.total_score > top.total_score ? a : top))
+                  : null;
+                const openResult = (attemptId: string) =>
+                  router.push({ pathname: '/student/quiz-feedback', params: { attemptId } });
                 return (
                   <View key={quiz.id} className="bg-surface border border-hairline p-5 rounded-2xl mb-4 mt-2">
                     <View className="flex-row flex-wrap items-center">
@@ -814,10 +826,59 @@ export default function StudentClassDetail() {
                     {!!quiz.instructions && (
                       <Text className="text-ink-muted text-xs mt-2 leading-relaxed" numberOfLines={3}>{quiz.instructions}</Text>
                     )}
+
+                    {finished.length > 0 && (
+                      visible.showScore ? (
+                        best && (
+                          <Text className="text-ink-muted text-xs mt-3">
+                            Best score:{' '}
+                            <Text className="text-ink font-bold">{best.total_score}/{outOf(best)}</Text>
+                            {latest?.has_essays_pending ? (
+                              <Text className="text-accent-text"> · essay pending review</Text>
+                            ) : null}
+                          </Text>
+                        )
+                      ) : (
+                        <Text className="text-ink-faint text-xs mt-3 leading-snug">
+                          Score not released yet. {visible.waitingOn}
+                        </Text>
+                      )
+                    )}
+
+                    {/* Every finished attempt, not just the latest: each opens
+                        its own result. */}
+                    {finished.length > 1 && (
+                      <View className="mt-3 border-t border-hairline">
+                        {finished.map((a: any, ai: number) => {
+                          const at = parseTimestampMillis(a.submitted_at);
+                          return (
+                            <TouchableOpacity
+                              key={a.id}
+                              onPress={() => openResult(a.id)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`View result of attempt ${a.attempt_number ?? ai + 1}`}
+                              className="flex-row items-center py-2.5 border-b border-hairline min-h-[44px]"
+                            >
+                              <View className="flex-1">
+                                <Text className="text-ink text-xs font-semibold">Attempt {a.attempt_number ?? ai + 1}</Text>
+                                {at != null && (
+                                  <Text className="text-ink-faint text-[10px] mt-0.5">{formatExactDateTime(at)}</Text>
+                                )}
+                              </View>
+                              <Text className="text-ink-soft text-xs font-bold mr-2">
+                                {visible.showScore && a.total_score != null ? `${a.total_score}/${outOf(a)}` : 'Submitted'}
+                              </Text>
+                              <Text className="text-accent-text text-xs font-bold">View</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+
                     <View className="flex-row justify-end items-center mt-4">
                       {latest && (
                         <TouchableOpacity
-                          onPress={() => router.push({ pathname: '/student/quiz-feedback', params: { attemptId: latest.id } })}
+                          onPress={() => openResult(String(latest.id))}
                           className="border border-hairline rounded-xl px-4 py-2 mr-2"
                         >
                           <Text className="text-ink text-xs font-bold">View result</Text>
