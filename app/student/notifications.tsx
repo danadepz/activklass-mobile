@@ -37,6 +37,12 @@ function NotificationIcon({ type, color }: { type?: string | null; color: string
   return <Ionicons name={name} size={18} color={color} style={{ marginRight: 12, marginTop: 2 }} />;
 }
 
+/** Where a contest notification opens on the class screen. */
+const CONTEST_TAB: Record<string, string> = {
+  grade_contest: 'grades',
+  attendance_contest: 'attendance',
+};
+
 function timeAgo(millis: number | null): string {
   if (millis == null) return 'just now';
   const mins = Math.floor((Date.now() - millis) / 60000);
@@ -168,11 +174,18 @@ export default function NotificationsScreen() {
                 key={n.id}
                 activeOpacity={0.8}
                 onPress={() => {
-                  if (n.read) return;
-                  setItems((list) =>
-                    list.map((x) => (x.id === n.id ? { ...x, read: true } : x))
-                  );
-                  markRead(n.id).catch(() => load());
+                  if (!n.read) {
+                    setItems((list) =>
+                      list.map((x) => (x.id === n.id ? { ...x, read: true } : x))
+                    );
+                    markRead(n.id).catch(() => load());
+                  }
+                  // A decided contest opens where its outcome shows: the
+                  // class's Grades or Attendance tab. Other types stay put.
+                  const tab = CONTEST_TAB[n.type ?? ''];
+                  if (tab && n.class_id) {
+                    router.push({ pathname: '/student/class/[classId]', params: { classId: n.class_id, tab } });
+                  }
                 }}
                 className={`border rounded-2xl p-4 mb-3 ${
                   n.read ? 'bg-surface/40 border-hairline' : 'bg-surface border-accent/30'

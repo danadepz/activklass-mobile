@@ -17,6 +17,7 @@ import { STATE_BADGE, describeWindow, formatDay, formatTime, fromQuiz, parseWind
 import { RESOURCE_META, markdownToPlain, quizTotalPoints, resourceState } from '../../../src/lib/scaffolding';
 import { feedbackVisibility } from '../../../src/lib/quizFeedback';
 import TaskSubmitBox from '../../../src/components/TaskSubmitBox';
+import EvidencePicker from '../../../src/components/EvidencePicker';
 
 /** activklass-web lib/deliverables.js KIND_LABEL -- the same word on both. */
 const TASK_KIND_LABEL: Record<string, string> = {
@@ -203,6 +204,12 @@ export default function StudentClassDetail() {
   const [contestReason, setContestReason] = useState('');
   const [contestError, setContestError] = useState<string | null>(null);
   const [submittingContest, setSubmittingContest] = useState(false);
+  // Evidence attached to each contest form (an uploaded file's URL), and
+  // whether it is still uploading -- a contest is not filed mid-upload.
+  const [contestEvidenceUrl, setContestEvidenceUrl] = useState<string | null>(null);
+  const [contestEvidenceBusy, setContestEvidenceBusy] = useState(false);
+  const [attendanceEvidenceUrl, setAttendanceEvidenceUrl] = useState<string | null>(null);
+  const [attendanceEvidenceBusy, setAttendanceEvidenceBusy] = useState(false);
 
   // Attendance State
   const [attendanceLogs, setAttendanceLogs] = useState<any[]>([]);
@@ -509,7 +516,7 @@ export default function StudentClassDetail() {
           : null,
         total_points: selectedAssessment.total_points ?? null,
         reason: trimmed,
-        excuse_url: null,
+        excuse_url: contestEvidenceUrl,
         // The rules check this literal on create -- a student may only ever
         // open a dispute, never pre-resolve one.
         status: 'pending',
@@ -520,6 +527,7 @@ export default function StudentClassDetail() {
       setShowContestModal(false);
       setContestReason('');
       setContestError(null);
+      setContestEvidenceUrl(null);
       setSelectedAssessment(null);
     } catch (e: any) {
       console.error('Error submitting grade contest:', e);
@@ -581,9 +589,8 @@ export default function StudentClassDetail() {
         date: selectedAttendanceLog.date,
         current_status: selectedAttendanceLog.status ?? null,
         reason: trimmed,
-        // Web attaches an uploaded file here; this screen has no file picker
-        // yet, so the reason text carries the justification on its own.
-        excuse_url: null,
+        // The excuse letter the student attached, if any (EvidencePicker).
+        excuse_url: attendanceEvidenceUrl,
         // Checked literally by the create rule -- a student may only open a
         // contest, never resolve one.
         status: 'pending',
@@ -597,6 +604,7 @@ export default function StudentClassDetail() {
       setSelectedAttendanceLog(null);
       setAttendanceReason('');
       setAttendanceError(null);
+      setAttendanceEvidenceUrl(null);
     } catch (e: any) {
       console.error('Error filing attendance contest:', e);
       setAttendanceError(
@@ -1069,11 +1077,21 @@ export default function StudentClassDetail() {
                   className="w-full bg-sunken border border-hairline p-3 rounded-xl text-ink text-xs mb-4"
                 />
 
+                <EvidencePicker
+                  key={`grade-${selectedAssessment.id}`}
+                  kind="grade"
+                  classId={classId as string}
+                  studentId={auth.currentUser?.uid ?? ''}
+                  label="Attach supporting evidence (optional)"
+                  onChange={setContestEvidenceUrl}
+                  onBusyChange={setContestEvidenceBusy}
+                />
+
                 <View className="flex-row gap-3">
                   <TouchableOpacity
                     onPress={handleSubmitContest}
-                    disabled={submittingContest}
-                    className="flex-1 bg-accent py-3 rounded-xl items-center"
+                    disabled={submittingContest || contestEvidenceBusy}
+                    className={`flex-1 bg-accent py-3 rounded-xl items-center ${contestEvidenceBusy ? 'opacity-50' : ''}`}
                   >
                     {submittingContest ? (
                       <ActivityIndicator size="small" color="#ffffff" />
@@ -1087,6 +1105,7 @@ export default function StudentClassDetail() {
                       setSelectedAssessment(null);
                       setContestReason('');
                       setContestError(null);
+                      setContestEvidenceUrl(null);
                     }}
                     className="flex-1 bg-canvas border border-hairline py-3 rounded-xl items-center"
                   >
@@ -1489,11 +1508,21 @@ export default function StudentClassDetail() {
                   className="w-full bg-sunken border border-hairline p-3 rounded-xl text-ink text-xs mb-4"
                 />
 
+                <EvidencePicker
+                  key={`attendance-${selectedAttendanceLog.date}`}
+                  kind="attendance"
+                  classId={classId as string}
+                  studentId={auth.currentUser?.uid ?? ''}
+                  label="Attach excuse document (optional)"
+                  onChange={setAttendanceEvidenceUrl}
+                  onBusyChange={setAttendanceEvidenceBusy}
+                />
+
                 <View className="flex-row gap-3">
                   <TouchableOpacity
                     onPress={handleSubmitAttendanceContest}
-                    disabled={submittingAttendanceContest}
-                    className="flex-1 bg-accent py-3 rounded-xl items-center"
+                    disabled={submittingAttendanceContest || attendanceEvidenceBusy}
+                    className={`flex-1 bg-accent py-3 rounded-xl items-center ${attendanceEvidenceBusy ? 'opacity-50' : ''}`}
                   >
                     {submittingAttendanceContest ? (
                       <ActivityIndicator size="small" color="#ffffff" />
@@ -1506,6 +1535,7 @@ export default function StudentClassDetail() {
                       setSelectedAttendanceLog(null);
                       setAttendanceReason('');
                       setAttendanceError(null);
+                      setAttendanceEvidenceUrl(null);
                     }}
                     className="flex-1 bg-canvas border border-hairline py-3 rounded-xl items-center"
                   >
