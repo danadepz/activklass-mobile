@@ -65,7 +65,7 @@ export default function StudentProfileScreen() {
   const isAdult = age != null ? age >= 18 : null;
 
   return (
-    <SafeAreaView className="flex-1 bg-canvas">
+    <SafeAreaView edges={['top']} className="flex-1 bg-canvas">
       <StatusBar style="auto" />
       <ScrollView className="flex-1 px-6 py-4">
         

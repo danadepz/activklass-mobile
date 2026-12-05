@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, AppState } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, AppState, BackHandler } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRequireAuth } from '../../src/hooks/useRequireAuth';
@@ -7,15 +8,18 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   query,
   where,
   collection,
 } from 'firebase/firestore';
+import { getDeviceId } from '../../src/lib/deviceId';
 import { auth, db } from '../../src/config/firebase';
 import { StatusBar } from 'expo-status-bar';
 import { isAnswered, matchingChoices, matchingLefts } from '../../src/lib/quizGrading';
 import { questionsForAttempt, questionsForStudent } from '../../src/lib/quizPool';
 import {
+  attemptOnOtherDevice,
   attemptsAllowedFor,
   canStart,
   focusEvent,
@@ -86,6 +90,17 @@ function gateFor(quiz: any, attempts: any[], studentId?: string): { title: strin
   }
 }
 
+/** The device an open attempt belongs to, in the words the web gate uses. */
+function deviceGate(kind: 'web' | 'mobile' | 'device'): { title: string; message: string } {
+  const where = kind === 'web' ? 'a web browser' : kind === 'mobile' ? 'another phone' : 'another device';
+  return {
+    title: 'Open on another device',
+    message:
+      `You started this quiz on ${where}. Finish it there — a quiz can only be taken on one device at a time. ` +
+      "If you can't get back to that device, ask your teacher to reset your attempt.",
+  };
+}
+
 export default function QuizPlayer() {
   useRequireAuth();
   const c = useThemeColors();
@@ -101,6 +116,7 @@ export default function QuizPlayer() {
   const [starting, setStarting] = useState(false);
   // T-259: typed here, checked by the server; the quiz document never holds it.
   const [quizPassword, setQuizPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(true);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, any>>({});
@@ -173,8 +189,18 @@ export default function QuizPlayer() {
             const prior = priorSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
             setAttempts(prior);
             setAttemptNumber(nextAttemptNumber(prior));
-            setAttempt(openAttempt(prior));
-            setGate(gateFor(quizData, prior, uid));
+            /* One device per sitting (tester report): an attempt opened on the
+               web is finished on the web. It is not resumed here -- nor is a
+               second one started -- until it is submitted there or a teacher
+               discards it. */
+            const open = openAttempt(prior);
+            const elsewhere = attemptOnOtherDevice(open, await getDeviceId());
+            if (elsewhere) {
+              setGate(deviceGate(elsewhere));
+            } else {
+              setAttempt(open);
+              setGate(gateFor(quizData, prior, uid));
+            }
           }
         } else {
           Alert.alert('Error', 'Quiz not found.');
@@ -240,6 +266,38 @@ export default function QuizPlayer() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
+
+  /* Watch the open attempt itself. If it stops being in progress anywhere
+     else -- submitted from another device, a teacher discarding or locking it
+     -- this screen must not go on offering it (tester report: a quiz finished
+     on the web still offered "Resume" here). Our own submit sets
+     submittedRef first, so it is never mistaken for someone else's. */
+  useEffect(() => {
+    if (!attempt?.id) return;
+    return onSnapshot(
+      doc(db, 'quiz_attempts', attempt.id),
+      (snap) => {
+        const status = snap.data()?.status;
+        if (!status || status === 'in_progress' || submittedRef.current) return;
+        submittedRef.current = true;
+        if (timerRef.current) clearInterval(timerRef.current);
+        if (status === 'submitted' || status === 'graded') {
+          Alert.alert('Already submitted', 'This attempt was submitted from another device.');
+          router.replace({ pathname: '/student/quiz-feedback', params: { attemptId: attempt.id } });
+        } else {
+          Alert.alert(
+            status === 'locked' ? 'Quiz attempt locked' : 'Attempt ended',
+            status === 'locked'
+              ? 'Your quiz attempt has been locked. Please contact your teacher to reopen it.'
+              : 'Your teacher ended this attempt.',
+          );
+          router.back();
+        }
+      },
+      () => { /* a failed watch changes nothing: submit still checks the status */ },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt?.id]);
 
   /* Returning to an attempt that was already open is a reopen. Recorded, not
      prevented -- a dropped connection and a deliberate walk-away look the same
@@ -308,6 +366,35 @@ export default function QuizPlayer() {
       }
     });
     return () => sub.remove();
+  }, [attempt]);
+
+  /* Android's back button mid-attempt. With the tab bar gone it is the only
+     way out, and it used to drop the student out of a running clock with the
+     answers still only on screen. Now it asks, and banks the answers before
+     leaving -- the timer keeps running either way, as it always has. */
+  useEffect(() => {
+    if (!attempt) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (submittedRef.current) return false;
+      Alert.alert(
+        'Leave this quiz?',
+        'Your answers so far are saved, but your timer keeps running. You can come back and continue.',
+        [
+          { text: 'Stay', style: 'cancel' },
+          {
+            text: 'Leave',
+            style: 'destructive',
+            onPress: () => {
+              saveAnswers(attempt.id, answersRef.current).catch(() => {});
+              router.back();
+            },
+          },
+        ],
+      );
+      return true;
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
 
   /** An mcq option id, or a true_false boolean. */
@@ -550,16 +637,29 @@ export default function QuizPlayer() {
               {quiz.password_required === true && (
                 <View className="mb-4">
                   <Text className="text-ink text-sm font-bold mb-2">Quiz password</Text>
-                  <TextInput
-                    accessibilityLabel="Quiz password"
-                    value={quizPassword}
-                    onChangeText={setQuizPassword}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    placeholder="Your teacher gives you this"
-                    className="border border-hairline rounded-xl px-4 py-3 text-ink bg-surface"
-                  />
+                  <View className="flex-row items-center border border-hairline rounded-xl bg-surface">
+                    <TextInput
+                      accessibilityLabel="Quiz password"
+                      value={quizPassword}
+                      onChangeText={setQuizPassword}
+                      secureTextEntry={!showPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      placeholder="Your teacher gives you this"
+                      placeholderTextColor={c.inkFaint}
+                      className="flex-1 px-4 py-3 text-ink"
+                    />
+                    {/* Show / hide, so a mistyped password can be checked
+                        before it counts as a wrong try (tester report). */}
+                    <TouchableOpacity
+                      onPress={() => setShowPassword((v) => !v)}
+                      accessibilityRole="button"
+                      accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                      className="px-3 py-3 min-w-[44px] items-center"
+                    >
+                      <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={c.inkMuted} />
+                    </TouchableOpacity>
+                  </View>
                 </View>
               )}
               <TouchableOpacity
@@ -577,6 +677,14 @@ export default function QuizPlayer() {
               </Text>
             </View>
           </View>
+          {/* The tab bar is hidden on this screen, so it needs its own exit. */}
+          <TouchableOpacity
+            onPress={() => router.back()}
+            accessibilityRole="button"
+            className="self-center mt-4 px-5 py-3"
+          >
+            <Text className="text-ink-muted text-sm font-semibold">Back</Text>
+          </TouchableOpacity>
         </ScrollView>
       </SafeAreaView>
     );
@@ -586,8 +694,9 @@ export default function QuizPlayer() {
 
   return (
     <SafeAreaView className="flex-1 bg-canvas">
-      <StatusBar style="auto" />
-      
+      {/* Full screen while the attempt runs: no status bar, no tab bar. */}
+      <StatusBar style="auto" hidden />
+
       {/* Quiz Header & Timer */}
       <View className="px-6 pt-6 pb-4 border-b border-hairline flex-row justify-between items-center bg-sunken">
         <View className="flex-1 pr-3">
