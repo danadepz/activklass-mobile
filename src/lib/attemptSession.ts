@@ -32,6 +32,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { api } from './api';
+import { DEVICE_KIND, getDeviceId } from './deviceId';
 import { FOCUS_EVENT_CAP, expiryFrom, type FocusEvent } from './quizAttempts';
 
 /**
@@ -110,6 +111,10 @@ export async function startAttempt({
     reopen_count: 0,
     focus_events: [],
     focus_events_dropped: 0,
+    // One device per sitting (attemptOnOtherDevice): this phone is the only
+    // device that may continue the attempt. Frozen by the rules.
+    device_id: await getDeviceId(),
+    device_kind: DEVICE_KIND,
     ...(remediationContext ? { remediation_context_request: remediationContext } : {}),
   });
 
