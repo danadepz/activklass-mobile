@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Linking, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRequireAuth } from '../../../src/hooks/useRequireAuth';
@@ -13,7 +13,128 @@ import { formatGrade, gradeTone, gradePolicy, itemPasses, passNote } from '../..
 import { loadSyllabus } from '../../../src/lib/studentData';
 import { studentAnnouncementsQuery } from '../../../src/lib/studentAnnouncements';
 import { attemptsAllowedFor, attemptsLabel, finishedAttempts, openAttempt } from '../../../src/lib/quizAttempts';
-import { STATE_BADGE, describeWindow, fromQuiz } from '../../../src/lib/deliverables';
+import { STATE_BADGE, describeWindow, formatDay, formatTime, fromQuiz, parseWindowDate } from '../../../src/lib/deliverables';
+import { RESOURCE_META, markdownToPlain, resourceState } from '../../../src/lib/scaffolding';
+import TaskSubmitBox from '../../../src/components/TaskSubmitBox';
+
+/** activklass-web lib/deliverables.js KIND_LABEL -- the same word on both. */
+const TASK_KIND_LABEL: Record<string, string> = {
+  activity: 'Activity',
+  assignment: 'Assignment',
+  exam: 'Exam',
+  other: 'Task',
+};
+
+function openExternalUrl(url?: string | null) {
+  if (!url) return;
+  Linking.openURL(url).catch((err) => {
+    console.error("Couldn't open URL:", err);
+    Alert.alert('Could not open', 'This file or link could not be opened on this device.');
+  });
+}
+
+/**
+ * One material or task attachment: a file, a link or a study note. Mirrors
+ * the web Modules tab -- a file or link opens outside the app (the stored URL
+ * is a Storage download URL, so it needs no sign-in), a study note opens in
+ * the note sheet, and one with nothing behind it says why instead of being a
+ * dead button.
+ */
+function MaterialRow({ res, onOpenNote }: { res: any; onOpenNote: (note: { title: string; text: string }) => void }) {
+  const state = resourceState(res);
+  const meta = RESOURCE_META[res?.resource_type ?? 'file'] ?? RESOURCE_META.file;
+  const title = res?.title || meta.label;
+
+  if (!state.available) {
+    return (
+      <View className="flex-row items-start gap-3 p-3 mt-2 rounded-xl border border-dashed border-hairline opacity-70">
+        <Text className="text-base">{meta.icon}</Text>
+        <View className="flex-1">
+          <Text className="text-ink-faint text-[10px] font-bold uppercase tracking-wider">{meta.label} · Unavailable</Text>
+          <Text className="text-ink-muted text-xs font-semibold" numberOfLines={1}>{title}</Text>
+          {state.reason ? <Text className="text-ink-faint text-[11px] mt-0.5 leading-snug">{state.reason}</Text> : null}
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      accessibilityRole={res.resource_type === 'rich_text' ? 'button' : 'link'}
+      accessibilityLabel={`Open ${meta.label.toLowerCase()}: ${title}`}
+      onPress={() =>
+        res.resource_type === 'rich_text'
+          ? onOpenNote({ title, text: res.content_markdown ?? '' })
+          : openExternalUrl(res.url)
+      }
+      className="flex-row items-center gap-3 p-3 mt-2 rounded-xl border border-hairline bg-surface min-h-[48px]"
+    >
+      <Text className="text-base">{meta.icon}</Text>
+      <View className="flex-1">
+        <Text className="text-ink-faint text-[10px] font-bold uppercase tracking-wider">{meta.label}</Text>
+        <Text className="text-ink text-xs font-semibold" numberOfLines={1}>{title}</Text>
+      </View>
+      <Text className="text-accent-text text-xs font-bold">Open</Text>
+    </TouchableOpacity>
+  );
+}
+
+/**
+ * A class task (activity, assignment, paper exam) published under this
+ * sub-module, with the files or links the teacher attached to it -- the web
+ * TaskRow -- and, when the teacher opened the bin, the place to hand work in.
+ */
+function TaskCard({
+  task,
+  onOpenNote,
+  classId,
+  studentId,
+  submission,
+  dropped,
+}: {
+  task: any;
+  onOpenNote: (note: { title: string; text: string }) => void;
+  classId: string;
+  studentId: string;
+  submission: any | null;
+  dropped: boolean;
+}) {
+  // As the web: the bin shows when the teacher opened it, or when this
+  // student already handed in (then read-only once closed). Never otherwise.
+  const showBin = !!submission || (task.accepts_submissions === true && !dropped);
+  const kind = TASK_KIND_LABEL[task.kind] ?? TASK_KIND_LABEL.other;
+  const title = task.title || kind;
+  const attachments = (Array.isArray(task.attachments) ? task.attachments : []).filter((a: any) => a?.url);
+  const due = parseWindowDate(task.due_at);
+  const instructions = String(task.instructions_markdown ?? '').trim();
+  return (
+    <View className="p-3 mt-2 rounded-xl border border-amber-500/30 bg-amber-500/5">
+      <Text className="text-amber-500 text-[10px] font-bold uppercase tracking-wider">
+        {kind}{task.points != null ? ` · ${task.points} pts` : ''}
+      </Text>
+      <Text className="text-ink text-sm font-bold mt-0.5">{title}</Text>
+      {due && (
+        <Text className="text-ink-muted text-[11px] mt-0.5">Due {formatDay(due)}, {formatTime(due)}</Text>
+      )}
+      {instructions ? (
+        <TouchableOpacity
+          onPress={() => onOpenNote({ title, text: instructions })}
+          accessibilityRole="button"
+          className="self-start py-1.5 mt-0.5"
+        >
+          <Text className="text-accent-text text-xs font-bold underline">Read Instructions</Text>
+        </TouchableOpacity>
+      ) : null}
+      {attachments.map((att: any, i: number) => (
+        <MaterialRow key={i} res={{ ...att, resource_type: att.resource_type ?? 'file' }} onOpenNote={onOpenNote} />
+      ))}
+      {showBin && studentId ? (
+        <TaskSubmitBox task={task} classId={classId} studentId={studentId} submission={submission} dropped={dropped} />
+      ) : null}
+    </View>
+  );
+}
 
 function parseTimestampMillis(ts: any): number | null {
   if (!ts) return null;
@@ -67,7 +188,13 @@ export default function StudentClassDetail() {
   const [quizzes, setQuizzes] = useState<any[]>([]);
   // This student's attempts, by quiz -- the Quizzes tab's Done/Retake/View result (T-252).
   const [attemptsByQuiz, setAttemptsByQuiz] = useState<Record<string, any[]>>({});
-  
+  // Published class tasks; each sits under its sub-module (topic_id).
+  const [tasks, setTasks] = useState<any[]>([]);
+  // This student's hand-ins in this class, by task id.
+  const [submissionByTask, setSubmissionByTask] = useState<Record<string, any>>({});
+  // A study note or task instructions, open in the note sheet.
+  const [activeNote, setActiveNote] = useState<{ title: string; text: string } | null>(null);
+
   // Grades / Grade Center State
   const [gradeEntry, setGradeEntry] = useState<any>(null);
   const [showContestModal, setShowContestModal] = useState(false);
@@ -234,6 +361,29 @@ export default function StudentClassDetail() {
       (err) => console.error('attempts listener failed', err),
     );
 
+    // 3b. This class's published tasks and their attachments. Both filters are
+    // what the student branch of the class_tasks rule checks, and the same
+    // query the web class page runs; a draft is never listed.
+    const unsubscribeTasks = onSnapshot(
+      query(collection(db, 'class_tasks'), where('class_id', '==', classId), where('status', '==', 'published')),
+      (snapshot) => setTasks(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (err) => console.error('[StudentClass] class tasks:', err),
+    );
+    // Hand-ins: student_id is the one filter the task_submissions read rule
+    // lets a student run (the web query); narrowed to this class here.
+    const unsubscribeSubmissions = onSnapshot(
+      query(collection(db, 'task_submissions'), where('student_id', '==', user.uid)),
+      (snapshot) => {
+        const byTask: Record<string, any> = {};
+        snapshot.docs.forEach((d) => {
+          const sub: any = { id: d.id, ...d.data() };
+          if (sub.class_id === classId) byTask[sub.task_id] = sub;
+        });
+        setSubmissionByTask(byTask);
+      },
+      (err) => console.error('[StudentClass] task submissions:', err),
+    );
+
     // 4. Fetch Gradebook Entry for this specific Student
     const unsubscribeGrades = onSnapshot(doc(db, 'gradebooks', classId as string, 'entries', user.uid), (docSnap) => {
       if (docSnap.exists()) {
@@ -272,6 +422,8 @@ export default function StudentClassDetail() {
       unsubscribeQuizzesArray();
       unsubscribeQuizzesScalar();
       unsubscribeAttempts();
+      unsubscribeTasks();
+      unsubscribeSubmissions();
       unsubscribeGrades();
       unsubscribeAttendance();
     };
@@ -555,16 +707,36 @@ export default function StudentClassDetail() {
                   
                   {/* Topics feed inside modules */}
                   <View className="mt-4 pt-4 border-t border-hairline space-y-3">
-                    {mod.topics?.map((topic: any) => (
-                      <View key={topic.id} className="bg-sunken/40 p-3 rounded-xl border border-hairline">
-                        <Text className="text-ink-soft text-xs font-semibold">📍 {topic.title}</Text>
-                        <View className="mt-2 pl-4">
-                          {topic.learning_objectives?.map((obj: string, i: number) => (
-                            <Text key={i} className="text-ink-faint text-[10px] mt-1 leading-normal">• {obj}</Text>
+                    {mod.topics?.map((topic: any, ti: number) => {
+                      const resources: any[] = topic.resources ?? [];
+                      const topicTasks = topic.id ? tasks.filter((t) => t.topic_id === topic.id) : [];
+                      return (
+                        <View key={topic.id ?? ti} className="bg-sunken/40 p-3 rounded-xl border border-hairline">
+                          <Text className="text-ink-soft text-xs font-semibold">📍 {topic.title}</Text>
+                          <View className="mt-2 pl-4">
+                            {(topic.learning_objectives ?? topic.objectives)?.map((obj: string, i: number) => (
+                              <Text key={i} className="text-ink-faint text-[10px] mt-1 leading-normal">• {obj}</Text>
+                            ))}
+                          </View>
+                          {/* What the teacher uploaded or linked for this
+                              sub-module, then its tasks -- the web Modules tab. */}
+                          {resources.map((res, ri) => (
+                            <MaterialRow key={res.id ?? res._key ?? ri} res={res} onOpenNote={setActiveNote} />
+                          ))}
+                          {topicTasks.map((task) => (
+                            <TaskCard
+                              key={task.id}
+                              task={task}
+                              onOpenNote={setActiveNote}
+                              classId={classId as string}
+                              studentId={auth.currentUser?.uid ?? ''}
+                              submission={submissionByTask[task.id] ?? null}
+                              dropped={(classInfo?.dropped_student_ids ?? []).includes(auth.currentUser?.uid)}
+                            />
                           ))}
                         </View>
-                      </View>
-                    ))}
+                      );
+                    })}
                   </View>
 
                   {/* Quizzes aligned to this module */}
@@ -1275,6 +1447,38 @@ export default function StudentClassDetail() {
         )}
 
       </ScrollView>
+
+      {/* Study note / task instructions. The app has no Markdown renderer, so
+          the text is shown with the markup stripped (lib/scaffolding.ts). */}
+      <Modal
+        visible={!!activeNote}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveNote(null)}
+      >
+        <View className="flex-1 bg-black/60 justify-end">
+          <View className="bg-surface rounded-t-2xl max-h-[85%] border-t border-hairline px-5 pt-5 pb-8">
+            <View className="flex-row items-center justify-between mb-3 pb-3 border-b border-hairline">
+              <Text className="text-ink text-base font-bold flex-1 pr-3" numberOfLines={2}>
+                {activeNote?.title}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setActiveNote(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                className="w-9 h-9 rounded-full bg-sunken items-center justify-center"
+              >
+                <Text className="text-ink font-bold text-sm">✕</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView>
+              <Text className="text-ink-soft text-sm leading-relaxed">
+                {markdownToPlain(activeNote?.text)}
+              </Text>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
