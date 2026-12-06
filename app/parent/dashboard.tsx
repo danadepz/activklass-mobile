@@ -16,6 +16,7 @@ import { Svg, Circle } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../../src/context/AuthContext';
 import { useRequireAuth } from '../../src/hooks/useRequireAuth';
+import { useConfirmLogout } from '../../src/hooks/useConfirmLogout';
 import { ChildRecords, classLabel, loadChildRecords } from '../../src/lib/parentData';
 import {
   CODE_LENGTH,
@@ -72,6 +73,7 @@ export default function ParentDashboard() {
   useRequireAuth();
   const router = useRouter();
   const { profile } = useAuth();
+  const confirmLogout = useConfirmLogout();
 
   const [cards, setCards] = useState<ChildCard[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -275,14 +277,23 @@ export default function ParentDashboard() {
           <TouchableOpacity onPress={openAddChild} className="px-3 py-2 bg-accent rounded-xl">
             <Text className="text-on-accent text-xs font-bold">+ Add Child</Text>
           </TouchableOpacity>
-          {/* Profile rather than Logout: the header only has room for two
-              buttons, and logging out now lives inside the profile screen —
-              the same place the student side keeps it. */}
           <TouchableOpacity
             onPress={() => router.push('/parent/profile')}
             className="px-3 py-2 bg-surface border border-hairline rounded-xl"
           >
             <Text className="text-ink-muted text-xs font-bold">Profile</Text>
+          </TouchableOpacity>
+          {/* Quick sign-out (tester request), as an icon so the header still
+              fits. It asks first -- useConfirmLogout -- because a stray tap
+              beside Profile used to end the session with no undo. The same
+              action stays on the Profile screen. */}
+          <TouchableOpacity
+            onPress={confirmLogout}
+            accessibilityRole="button"
+            accessibilityLabel="Log out"
+            className="w-9 items-center justify-center bg-surface border border-hairline rounded-xl"
+          >
+            <Ionicons name="log-out-outline" size={18} color={c.danger} />
           </TouchableOpacity>
         </View>
       </View>
@@ -555,20 +566,10 @@ export default function ParentDashboard() {
           </View>
         )}
 
-        {/* A second entry point to the same code box, reachable without going
-            back to the header once the parent has scrolled. */}
-        {cards.length > 0 && (
-          <TouchableOpacity
-            onPress={openAddChild}
-            activeOpacity={0.8}
-            className="bg-surface/40 border border-hairline/60 border-dashed rounded-2xl p-5 mb-10 items-center"
-          >
-            <Text className="text-ink-soft text-sm font-bold">+ Add another child</Text>
-            <Text className="text-ink-faint text-[10px] mt-1 text-center">
-              Enter the invitation code from another child&apos;s student portal
-            </Text>
-          </TouchableOpacity>
-        )}
+        {/* The "+ Add another child" card that sat here duplicated the header's
+            "+ Add Child" (tester request), which opens the same code box and is
+            always visible. Bottom space it used to provide is kept. */}
+        <View className="h-10" />
       </ScrollView>
 
       {/* MODAL: Switch Child Sliding Sheet */}
