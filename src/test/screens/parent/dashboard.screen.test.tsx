@@ -14,7 +14,7 @@ const APPROVED_CHILD = {
   guardian_name: 'Test Parent',
   guardian_email: 'parent@test.dev',
   relationship_type: 'Parent',
-  status: 'approved',
+  status: 'approved' as const,
   scopes: guardianCodes.ALL_SCOPES_ON,
   is_minor: true,
   student_name: 'Juan Dela Cruz',
@@ -315,5 +315,62 @@ describe('FINDING-12 — guardian high-risk alert feed', () => {
       expect(screen.getByText(/MATH101/)).toBeTruthy()
       expect(screen.getByText(/SCI10/)).toBeTruthy()
     })
+  })
+})
+
+/**
+ * Parent mobile header (tester request): a quick Log out icon beside Profile,
+ * and no duplicate "+ Add another child" card under the classes -- the
+ * header's "+ Add Child" opens the same code box and stays.
+ */
+describe('guardian dashboard header', () => {
+  const { Alert } = require('react-native')
+
+  const withOneChild = () => {
+    jest.spyOn(guardianCodes, 'listMyChildren').mockResolvedValueOnce([APPROVED_CHILD])
+    jest.spyOn(guardianCodes, 'fetchStudentProfiles').mockResolvedValueOnce({
+      'student-ngrisk': { first_name: 'Juan', last_name: 'Dela Cruz' },
+    })
+    jest.spyOn(parentData, 'loadChildRecords').mockResolvedValueOnce(RECORDS_EMPTY as any)
+    jest.spyOn(notifications, 'watchMyNotifications').mockImplementation(() => () => {})
+  }
+
+  it('has a Log out icon that asks first, then signs out', async () => {
+    withOneChild()
+    const logout = jest.fn()
+    ;(globalThis as any).__authState = { ...(globalThis as any).__authState, logout }
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+
+    await renderScreen(<ParentDashboard />)
+    fireEvent.press(await screen.findByLabelText('Log out'))
+
+    expect(alert).toHaveBeenCalledWith('Sign out?', expect.any(String), expect.any(Array), expect.anything())
+    expect(logout).not.toHaveBeenCalled() // nothing happens without the confirmation
+    const buttons = alert.mock.calls[0][2] as { text: string; onPress?: () => void }[]
+    buttons.find((b) => b.text === 'Sign out')!.onPress!()
+    expect(logout).toHaveBeenCalled()
+  })
+
+  it('keeps Profile and + Add Child in the header', async () => {
+    withOneChild()
+    await renderScreen(<ParentDashboard />)
+    expect(await screen.findByText('Profile')).toBeTruthy()
+    expect(screen.getByText('+ Add Child')).toBeTruthy()
+  })
+
+  it('no longer shows the duplicate "+ Add another child" card', async () => {
+    withOneChild()
+    await renderScreen(<ParentDashboard />)
+    await screen.findByText('Profile')
+    await waitFor(() => expect(screen.queryByText('Juan Dela Cruz')).toBeTruthy())
+    expect(screen.queryByText('+ Add another child')).toBeNull()
+    expect(screen.queryByText(/invitation code from another child/)).toBeNull()
+  })
+
+  it('+ Add Child still opens the invitation-code box', async () => {
+    withOneChild()
+    await renderScreen(<ParentDashboard />)
+    fireEvent.press(await screen.findByText('+ Add Child'))
+    expect(await screen.findByPlaceholderText(/./)).toBeTruthy()
   })
 })
