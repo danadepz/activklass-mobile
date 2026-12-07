@@ -17,6 +17,7 @@ import { STATE_BADGE, describeWindow, formatDay, formatTime, fromQuiz, parseWind
 import { RESOURCE_META, markdownToPlain, quizTotalPoints, resourceState } from '../../../src/lib/scaffolding';
 import { feedbackVisibility } from '../../../src/lib/quizFeedback';
 import TaskSubmitBox from '../../../src/components/TaskSubmitBox';
+import EvidencePicker from '../../../src/components/EvidencePicker';
 
 /** activklass-web lib/deliverables.js KIND_LABEL -- the same word on both. */
 const TASK_KIND_LABEL: Record<string, string> = {
@@ -203,6 +204,12 @@ export default function StudentClassDetail() {
   const [contestReason, setContestReason] = useState('');
   const [contestError, setContestError] = useState<string | null>(null);
   const [submittingContest, setSubmittingContest] = useState(false);
+  // Evidence attached to each contest form (an uploaded file's URL), and
+  // whether it is still uploading -- a contest is not filed mid-upload.
+  const [contestEvidenceUrl, setContestEvidenceUrl] = useState<string | null>(null);
+  const [contestEvidenceBusy, setContestEvidenceBusy] = useState(false);
+  const [attendanceEvidenceUrl, setAttendanceEvidenceUrl] = useState<string | null>(null);
+  const [attendanceEvidenceBusy, setAttendanceEvidenceBusy] = useState(false);
 
   // Attendance State
   const [attendanceLogs, setAttendanceLogs] = useState<any[]>([]);
@@ -509,7 +516,7 @@ export default function StudentClassDetail() {
           : null,
         total_points: selectedAssessment.total_points ?? null,
         reason: trimmed,
-        excuse_url: null,
+        excuse_url: contestEvidenceUrl,
         // The rules check this literal on create -- a student may only ever
         // open a dispute, never pre-resolve one.
         status: 'pending',
@@ -520,6 +527,7 @@ export default function StudentClassDetail() {
       setShowContestModal(false);
       setContestReason('');
       setContestError(null);
+      setContestEvidenceUrl(null);
       setSelectedAssessment(null);
     } catch (e: any) {
       console.error('Error submitting grade contest:', e);
@@ -581,9 +589,8 @@ export default function StudentClassDetail() {
         date: selectedAttendanceLog.date,
         current_status: selectedAttendanceLog.status ?? null,
         reason: trimmed,
-        // Web attaches an uploaded file here; this screen has no file picker
-        // yet, so the reason text carries the justification on its own.
-        excuse_url: null,
+        // The excuse letter the student attached, if any (EvidencePicker).
+        excuse_url: attendanceEvidenceUrl,
         // Checked literally by the create rule -- a student may only open a
         // contest, never resolve one.
         status: 'pending',
@@ -597,6 +604,7 @@ export default function StudentClassDetail() {
       setSelectedAttendanceLog(null);
       setAttendanceReason('');
       setAttendanceError(null);
+      setAttendanceEvidenceUrl(null);
     } catch (e: any) {
       console.error('Error filing attendance contest:', e);
       setAttendanceError(
@@ -629,29 +637,81 @@ export default function StudentClassDetail() {
     (q) => !q.module_id || !moduleIds.has(String(q.module_id)),
   );
 
-  const QuizLink = ({ quiz }: { quiz: any }) => (
-    <TouchableOpacity
-      onPress={() => openQuiz(quiz.id)}
-      className="bg-accent/10 border border-accent/25 p-3 rounded-xl flex-row justify-between items-center mt-4"
-    >
-      <View className="flex-1 pr-3">
-        <Text className="text-accent-text text-[10px] font-black uppercase">
-          {quiz.status === 'closed' ? 'Closed Assessment' : 'Published Assessment'}
-        </Text>
-        <Text className="text-ink text-xs font-bold mt-0.5">{quiz.title}</Text>
-        <Text className="text-ink-faint text-[9px] mt-1">
-          {/* The draw, not the pool: a pooled quiz stores 30 questions and
-              hands each student 10, and promising 30 would be a lie the player
-              immediately contradicts. */}
-          {quiz.pool_enabled ? Number(quiz.pool_draw_count) || 0 : quiz.questions?.length || 0} items
-          {(quiz.time_limit_minutes || quiz.time_limit)
-            ? ` · ${quiz.time_limit_minutes || quiz.time_limit} mins`
-            : ' · No time limit'}
-        </Text>
+  const openResult = (attemptId: string) =>
+    router.push({ pathname: '/student/quiz-feedback', params: { attemptId } });
+
+  /* A quiz in the Modules tab goes where the student needs it to: a finished
+     quiz opens its result (tester report -- it used to open the player, which
+     only said the quiz was done or closed), an attempt still running resumes,
+     and one not taken yet opens the player. Retaking stays possible from its
+     own button while attempts are left, as on the web Modules tab. */
+  const QuizLink = ({ quiz }: { quiz: any }) => {
+    const attempts = attemptsByQuiz[quiz.id] ?? [];
+    const finished = finishedAttempts(attempts);
+    const live = openAttempt(attempts);
+    const latest = finished[finished.length - 1] ?? null;
+    const allowed = attemptsAllowedFor(quiz, auth.currentUser?.uid);
+    const window = fromQuiz(quiz, { attempts });
+    const canRetake =
+      !live && !!latest && quiz.status === 'published' && finished.length < allowed
+      && window.state !== 'scheduled' && window.state !== 'closed';
+    const visible = feedbackVisibility({ quiz, attemptCount: finished.length });
+    const scored = finished.filter((a: any) => a.total_score != null);
+    const best = scored.length
+      ? scored.reduce((top: any, a: any) => (a.total_score > top.total_score ? a : top))
+      : null;
+    const outOf = (a: any) => a?.total_possible ?? quiz.total_possible ?? quizTotalPoints(quiz);
+
+    const status = live
+      ? 'In progress — carry on'
+      : latest
+        ? visible.showScore && best
+          ? `Best: ${best.total_score}/${outOf(best)} pts`
+          : 'Submitted'
+        : 'Not taken';
+    const action = live ? 'Resume' : latest ? 'View result' : 'Take quiz';
+    const onPress = () =>
+      live ? openQuiz(quiz.id) : latest ? openResult(String(latest.id)) : openQuiz(quiz.id);
+
+    return (
+      <View className="mt-4">
+        <TouchableOpacity
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={`${quiz.title}, ${status}. ${action}`}
+          className="bg-accent/10 border border-accent/25 p-3 rounded-xl flex-row justify-between items-center"
+        >
+          <View className="flex-1 pr-3">
+            <Text className="text-accent-text text-[10px] font-black uppercase">
+              {quiz.status === 'closed' ? 'Closed' : 'Quiz'} · {status}
+            </Text>
+            <Text className="text-ink text-xs font-bold mt-0.5">{quiz.title}</Text>
+            <Text className="text-ink-faint text-[9px] mt-1">
+              {/* The draw, not the pool: a pooled quiz stores 30 questions and
+                  hands each student 10, and promising 30 would be a lie the player
+                  immediately contradicts. */}
+              {quiz.pool_enabled ? Number(quiz.pool_draw_count) || 0 : quiz.questions?.length || 0} items
+              {(quiz.time_limit_minutes || quiz.time_limit)
+                ? ` · ${quiz.time_limit_minutes || quiz.time_limit} mins`
+                : ' · No time limit'}
+            </Text>
+          </View>
+          <Text className="text-accent-text text-xs font-bold">{action} →</Text>
+        </TouchableOpacity>
+        {canRetake && (
+          <TouchableOpacity
+            onPress={() => openQuiz(quiz.id)}
+            accessibilityRole="button"
+            className="self-end mt-1.5 px-3 py-2"
+          >
+            <Text className="text-accent-text text-xs font-bold">
+              {Number.isFinite(allowed) ? `Retake (${allowed - finished.length} left)` : 'Retake'}
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
-      <Text className="text-accent-text text-base font-bold">→</Text>
-    </TouchableOpacity>
-  );
+    );
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-canvas">
@@ -807,8 +867,6 @@ export default function StudentClassDetail() {
                 const best = scoredAttempts.length
                   ? scoredAttempts.reduce((top: any, a: any) => (a.total_score > top.total_score ? a : top))
                   : null;
-                const openResult = (attemptId: string) =>
-                  router.push({ pathname: '/student/quiz-feedback', params: { attemptId } });
                 return (
                   <View key={quiz.id} className="bg-surface border border-hairline p-5 rounded-2xl mb-4 mt-2">
                     <View className="flex-row flex-wrap items-center">
@@ -1019,11 +1077,21 @@ export default function StudentClassDetail() {
                   className="w-full bg-sunken border border-hairline p-3 rounded-xl text-ink text-xs mb-4"
                 />
 
+                <EvidencePicker
+                  key={`grade-${selectedAssessment.id}`}
+                  kind="grade"
+                  classId={classId as string}
+                  studentId={auth.currentUser?.uid ?? ''}
+                  label="Attach supporting evidence (optional)"
+                  onChange={setContestEvidenceUrl}
+                  onBusyChange={setContestEvidenceBusy}
+                />
+
                 <View className="flex-row gap-3">
                   <TouchableOpacity
                     onPress={handleSubmitContest}
-                    disabled={submittingContest}
-                    className="flex-1 bg-accent py-3 rounded-xl items-center"
+                    disabled={submittingContest || contestEvidenceBusy}
+                    className={`flex-1 bg-accent py-3 rounded-xl items-center ${contestEvidenceBusy ? 'opacity-50' : ''}`}
                   >
                     {submittingContest ? (
                       <ActivityIndicator size="small" color="#ffffff" />
@@ -1037,6 +1105,7 @@ export default function StudentClassDetail() {
                       setSelectedAssessment(null);
                       setContestReason('');
                       setContestError(null);
+                      setContestEvidenceUrl(null);
                     }}
                     className="flex-1 bg-canvas border border-hairline py-3 rounded-xl items-center"
                   >
@@ -1439,11 +1508,21 @@ export default function StudentClassDetail() {
                   className="w-full bg-sunken border border-hairline p-3 rounded-xl text-ink text-xs mb-4"
                 />
 
+                <EvidencePicker
+                  key={`attendance-${selectedAttendanceLog.date}`}
+                  kind="attendance"
+                  classId={classId as string}
+                  studentId={auth.currentUser?.uid ?? ''}
+                  label="Attach excuse document (optional)"
+                  onChange={setAttendanceEvidenceUrl}
+                  onBusyChange={setAttendanceEvidenceBusy}
+                />
+
                 <View className="flex-row gap-3">
                   <TouchableOpacity
                     onPress={handleSubmitAttendanceContest}
-                    disabled={submittingAttendanceContest}
-                    className="flex-1 bg-accent py-3 rounded-xl items-center"
+                    disabled={submittingAttendanceContest || attendanceEvidenceBusy}
+                    className={`flex-1 bg-accent py-3 rounded-xl items-center ${attendanceEvidenceBusy ? 'opacity-50' : ''}`}
                   >
                     {submittingAttendanceContest ? (
                       <ActivityIndicator size="small" color="#ffffff" />
@@ -1456,6 +1535,7 @@ export default function StudentClassDetail() {
                       setSelectedAttendanceLog(null);
                       setAttendanceReason('');
                       setAttendanceError(null);
+                      setAttendanceEvidenceUrl(null);
                     }}
                     className="flex-1 bg-canvas border border-hairline py-3 rounded-xl items-center"
                   >
