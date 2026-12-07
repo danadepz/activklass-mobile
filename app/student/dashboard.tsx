@@ -20,6 +20,7 @@ import {
 } from '../../src/lib/guardianCodes';
 import { useThemeColors } from '../../src/theme';
 import ClassStandingForecast from '../../src/components/ClassStandingForecast';
+import UpNextPanel from '../../src/components/upnext/UpNextPanel';
 import { ForecastInputs, forecastInputsFor, loadQuizEvidence } from '../../src/lib/studentForecast';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -82,6 +83,17 @@ export default function StudentDashboard() {
   const [consentBusy, setConsentBusy] = useState<string | null>(null);
   const [showAllForecasts, setShowAllForecasts] = useState(false);
   const [showAllClasses, setShowAllClasses] = useState(false);
+  /* Up Next reloads whenever the student comes back to this tab -- after
+     sitting a quiz or handing work in. The first focus is the mount, which
+     already loads, so it is skipped. */
+  const [upNextToken, setUpNextToken] = useState(0);
+  const upNextFocused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (upNextFocused.current) setUpNextToken((n) => n + 1);
+      upNextFocused.current = true;
+    }, [])
+  );
 
   const [loading, setLoading] = useState(true);
   /* Read from Firestore, not invented. These were useState(90) and
@@ -467,6 +479,10 @@ export default function StudentDashboard() {
             ) : null}
           </View>
         )}
+
+        {/* Up Next -- quizzes and tasks across every class, as on the web
+            dashboard: sections or a month calendar. */}
+        {profile?.id && <UpNextPanel studentId={profile.id} reloadToken={upNextToken} />}
 
         {/* Classes Section Header */}
         <SectionHeader title={`My Active Classes (${classes.length})`} />
