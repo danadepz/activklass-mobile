@@ -75,6 +75,21 @@ jest.mock('firebase/firestore', () => ({
   Timestamp: { now: () => ({ toMillis: () => 0 }), fromMillis: (m) => ({ toMillis: () => m }) },
 }))
 
+// Storage, the same way: the real SDK ships ESM jest cannot parse. First
+// needed when the student class screen started uploading task hand-ins
+// (src/lib/taskSubmissions.ts); a test that exercises an upload mocks its own.
+jest.mock('firebase/storage', () => ({
+  ref: jest.fn((_storage, path) => ({ path })),
+  uploadBytes: jest.fn(async () => ({})),
+  getDownloadURL: jest.fn(async () => ''),
+}))
+
+// The native document picker has no implementation under jest. Dismissed by
+// default; a test that picks a file mocks its own result.
+jest.mock('expo-document-picker', () => ({
+  getDocumentAsync: jest.fn(async () => ({ canceled: true, assets: null })),
+}))
+
 // Flask API client (src/lib/api.ts) stubbed the same way as Firestore above:
 // no network, resolves empty. T-208 added a real caller of it on the
 // student side (quiz submission) -- previously only the parent portal used

@@ -1,5 +1,5 @@
 import React from 'react'
-import { act, screen, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native'
 import { renderScreen } from '../../renderScreen'
 
 const mockPredictRisk = jest.fn()
@@ -21,7 +21,11 @@ describe('student risk forecast screen', () => {
     await renderScreen(<ClassStandingForecast studentId="student-1" grade={80} />)
 
     expect(await screen.findByText(/Not enough recorded academic information/)).toBeTruthy()
-    expect(screen.getByText(/Still needed: how your quiz scores have changed/)).toBeTruthy()
+    // The indicators still needed sit behind the row's expand, not on its face.
+    expect(screen.queryByText('how your quiz scores have changed')).toBeNull()
+    fireEvent.press(screen.getByText(/Not enough recorded academic information/))
+    expect(await screen.findByText('Still needed')).toBeTruthy()
+    expect(screen.getByText('how your quiz scores have changed')).toBeTruthy()
     expect(screen.queryByText('On track')).toBeNull()
     expect(screen.queryByText('Needs attention')).toBeNull()
     expect(screen.queryByText(/\d+%/)).toBeNull()
