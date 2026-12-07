@@ -18,10 +18,16 @@
  * claims to summarise.
  */
 
-/** An attempt at or above this counts as mastered for that student. */
+/** The default mastery threshold (DepEd's 75) when the class's pass mark is
+ * not at hand. Mastered at or above it; Developing in the 15 points below
+ * (activklass-web/src/lib/mastery.js `studentBand`).
+ *
+ * shortcut: no mobile screen passes the class's pass mark yet, so mobile bands
+ * every class against 75. A CHED class with another pass mark (e.g. 60) can read
+ * a 70 as Developing here and Mastered on the web. Upgrade by passing the grade
+ * entry's `passing_percent` (DepEd: always 75) into topicMastery/masteryOf. */
 export const PASS = 75;
-const NEEDS_BELOW = 60;
-const DEVELOPING_BELOW = 80;
+const DEVELOPING_BAND = 15;
 
 export type Bucket = 'none' | 'needs' | 'developing' | 'mastered';
 
@@ -88,11 +94,11 @@ export function quizTotalPoints(quiz: MasteryQuiz | null | undefined): number {
   return summed || Number(quiz?.total_possible) || 0;
 }
 
-export function bucketOf(pct: number | null | undefined): Bucket {
-  if (pct == null) return 'none';
-  if (pct < NEEDS_BELOW) return 'needs';
-  if (pct < DEVELOPING_BELOW) return 'developing';
-  return 'mastered';
+export function bucketOf(pct: number | null | undefined, threshold: number = PASS): Bucket {
+  if (pct == null || !Number.isFinite(Number(pct))) return 'none';
+  if (pct >= threshold) return 'mastered';
+  if (pct >= threshold - DEVELOPING_BAND) return 'developing';
+  return 'needs';
 }
 
 /** Label plus the colour role the palette paints it with. */
@@ -116,9 +122,10 @@ export function quizzesForTopic(topicId: string | null | undefined, quizzes: Mas
 export function topicMastery(
   topicId: string | null | undefined,
   quizzes: MasteryQuiz[] = [],
-  attemptsByQuiz: AttemptsByQuiz = {}
+  attemptsByQuiz: AttemptsByQuiz = {},
+  threshold: number = PASS
 ): Mastery {
-  return masteryOf(quizzesForTopic(topicId, quizzes), attemptsByQuiz);
+  return masteryOf(quizzesForTopic(topicId, quizzes), attemptsByQuiz, threshold);
 }
 
 /**
@@ -139,7 +146,11 @@ export function remediationQuizzes(
 }
 
 /** Mastery over an explicit set of quizzes. Best scored attempt wins. */
-export function masteryOf(linked: MasteryQuiz[] = [], attemptsByQuiz: AttemptsByQuiz = {}): Mastery {
+export function masteryOf(
+  linked: MasteryQuiz[] = [],
+  attemptsByQuiz: AttemptsByQuiz = {},
+  threshold: number = PASS
+): Mastery {
   let best: number | null = null;
   let attempts = 0;
 
@@ -155,7 +166,7 @@ export function masteryOf(linked: MasteryQuiz[] = [], attemptsByQuiz: AttemptsBy
   }
 
   const pct = best == null ? null : Math.round(best);
-  return { pct, attempts, bucket: bucketOf(pct), quizzes: linked };
+  return { pct, attempts, bucket: bucketOf(pct, threshold), quizzes: linked };
 }
 
 /**

@@ -106,13 +106,16 @@ describe('scaffolding — mastery is derived from attempts, never stored', () =>
     questions: Array.from({ length: n }, () => ({ points })),
   })
 
-  it('buckets at 60 and 80, and treats no attempt as its own state', () => {
+  it('masters at the pass mark (75 by default), develops in the 15 below, and treats no attempt as its own state', () => {
     expect(bucketOf(null)).toBe('none')
     expect(bucketOf(0)).toBe('needs')
     expect(bucketOf(59)).toBe('needs')
     expect(bucketOf(60)).toBe('developing')
-    expect(bucketOf(79)).toBe('developing')
-    expect(bucketOf(80)).toBe('mastered')
+    expect(bucketOf(74)).toBe('developing')
+    expect(bucketOf(75)).toBe('mastered')
+    // A class passing at 60: a 70 is mastered there.
+    expect(bucketOf(70, 60)).toBe('mastered')
+    expect(bucketOf(44, 60)).toBe('needs')
     expect(BUCKETS.developing.label).toBe('Developing')
     expect(BUCKETS.none.label).toBe('Not attempted')
   })
@@ -143,10 +146,11 @@ describe('scaffolding — mastery is derived from attempts, never stored', () =>
     expect(quizTotalPoints({ id: 'q', questions: [{ points: 3 }, { points: 2 }], total_possible: 20 })).toBe(5)
   })
 
-  it('reads 76% as Developing, the figure the brief quotes', () => {
+  it('reads 72% as Developing at the default pass mark and Mastered in a class passing at 70', () => {
     const q = quiz('q1', 't3', 1, 100)
-    const m = masteryOf([q], { q1: [{ total_score: 76 }] })
-    expect(`${BUCKETS[m.bucket].label} · ${m.pct}%`).toBe('Developing · 76%')
+    const m = masteryOf([q], { q1: [{ total_score: 72 }] })
+    expect(`${BUCKETS[m.bucket].label} · ${m.pct}%`).toBe('Developing · 72%')
+    expect(masteryOf([q], { q1: [{ total_score: 72 }] }, 70).bucket).toBe('mastered')
   })
 
   it('offers the pinned quiz first when it is not linked by topic', () => {
