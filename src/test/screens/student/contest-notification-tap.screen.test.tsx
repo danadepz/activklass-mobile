@@ -47,3 +47,30 @@ describe('contest notifications', () => {
     expect(router.push).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * A published quiz now notifies its students (tester report: "I posted a quiz
+ * but the student didn't get it"); tapping the notice opens that quiz.
+ */
+describe('quiz published notifications', () => {
+  const quizNote = (link: string | null) => ({
+    id: 'nq', data: () => ({
+      user_id: 'test-student', class_id: 'class-1', type: 'quiz_published',
+      message: 'SCI9 — Newton · New quiz: Cells Quiz', link, read: false, created_at: null,
+    }),
+  })
+
+  it('opens the quiz in its class', async () => {
+    firestore.getDocs.mockImplementation(async () => ({ docs: [quizNote('/student/classes/class-1/quizzes/quiz-9')] }))
+    await renderScreen(<NotificationsScreen />)
+    fireEvent.press(await screen.findByText(/New quiz: Cells Quiz/))
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/student/quiz-player', params: { classId: 'class-1', quizId: 'quiz-9' } })
+  })
+
+  it('a notice without a usable link only marks itself read', async () => {
+    firestore.getDocs.mockImplementation(async () => ({ docs: [quizNote(null)] }))
+    await renderScreen(<NotificationsScreen />)
+    fireEvent.press(await screen.findByText(/New quiz: Cells Quiz/))
+    expect(router.push).not.toHaveBeenCalled()
+  })
+})
