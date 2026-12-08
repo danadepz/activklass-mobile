@@ -33,8 +33,18 @@ function NotificationIcon({ type, color }: { type?: string | null; color: string
   if (type === 'score') name = 'stats-chart-outline';
   else if (type === 'attendance_contest') name = 'calendar-outline';
   else if (type === 'grade_contest') name = 'create-outline';
+  else if (type === 'quiz_published') name = 'document-text-outline';
 
   return <Ionicons name={name} size={18} color={color} style={{ marginRight: 12, marginTop: 2 }} />;
+}
+
+/**
+ * The quiz a quiz_published notice is about, from its link
+ * (/student/classes/{classId}/quizzes/{quizId}, the web's player route).
+ */
+function quizFromLink(link: string | null | undefined): { classId: string; quizId: string } | null {
+  const m = /^\/student\/classes\/([^/?#]+)\/quizzes\/([^/?#]+)/.exec(link ?? '');
+  return m ? { classId: decodeURIComponent(m[1]), quizId: decodeURIComponent(m[2]) } : null;
 }
 
 /** Where a contest notification opens on the class screen. */
@@ -185,6 +195,12 @@ export default function NotificationsScreen() {
                   const tab = CONTEST_TAB[n.type ?? ''];
                   if (tab && n.class_id) {
                     router.push({ pathname: '/student/class/[classId]', params: { classId: n.class_id, tab } });
+                  }
+                  // A newly published quiz opens the quiz itself; the player
+                  // decides whether it can be taken yet.
+                  const quiz = n.type === 'quiz_published' ? quizFromLink(n.link) : null;
+                  if (quiz) {
+                    router.push({ pathname: '/student/quiz-player', params: quiz });
                   }
                 }}
                 className={`border rounded-2xl p-4 mb-3 ${
