@@ -368,28 +368,22 @@ export default function QuizPlayer() {
     return () => sub.remove();
   }, [attempt]);
 
-  /* Android's back button mid-attempt. With the tab bar gone it is the only
-     way out, and it used to drop the student out of a running clock with the
-     answers still only on screen. Now it asks, and banks the answers before
-     leaving -- the timer keeps running either way, as it always has. */
+  /* Android's back button mid-attempt -- with the tab bar and header gone,
+     the only way out of a started quiz. Tester report: once a quiz starts the
+     student must not be able to leave it until it is submitted. Back is
+     always swallowed and only explains; there is no Leave. Answers are banked
+     anyway, in case what follows is the app being closed -- leaving the app
+     itself (Home, app switcher) cannot be blocked from here and is recorded
+     for the teacher by the AppState listener above. */
   useEffect(() => {
     if (!attempt) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (submittedRef.current) return false;
+      saveAnswers(attempt.id, answersRef.current).catch(() => {});
       Alert.alert(
-        'Leave this quiz?',
-        'Your answers so far are saved, but your timer keeps running. You can come back and continue.',
-        [
-          { text: 'Stay', style: 'cancel' },
-          {
-            text: 'Leave',
-            style: 'destructive',
-            onPress: () => {
-              saveAnswers(attempt.id, answersRef.current).catch(() => {});
-              router.back();
-            },
-          },
-        ],
+        'Finish the quiz first',
+        "You can't leave a quiz once it has started. Answer the questions and press Submit Quiz — your timer is still running.",
+        [{ text: 'Back to the quiz', style: 'cancel' }],
       );
       return true;
     });
@@ -493,6 +487,31 @@ export default function QuizPlayer() {
 
   const autoSubmit = async () => {
     await submitQuizAttempt(true);
+  };
+
+  /* Next on a question with no answer warns first (tester report). Skipping
+     stays possible -- a student may want to come back to a hard one -- but
+     never by accident; on a no-going-back quiz the warning says it is final. */
+  const handleNextPress = () => {
+    const q = questions[currentIdx];
+    if (!q || isAnswered(q, answers[q.id])) {
+      setCurrentIdx((prev) => prev + 1);
+      return;
+    }
+    Alert.alert(
+      'No answer yet',
+      `You haven't answered question ${currentIdx + 1}.` +
+        (quiz.prevent_backtracking
+          ? " This quiz doesn't let you go back, so if you skip it, it stays unanswered."
+          : ' You can skip it and come back before you submit.'),
+      [
+        { text: 'Answer it', style: 'cancel' },
+        {
+          text: quiz.prevent_backtracking ? 'Skip anyway' : 'Skip for now',
+          onPress: () => setCurrentIdx((prev) => prev + 1),
+        },
+      ],
+    );
   };
 
   const handleSubmitPress = () => {
@@ -873,7 +892,7 @@ export default function QuizPlayer() {
         {currentIdx < questions.length - 1 ? (
           <TouchableOpacity
             key="next-question-btn"
-            onPress={() => setCurrentIdx(prev => prev + 1)}
+            onPress={handleNextPress}
             className="px-6 py-3 bg-sunken border border-hairline rounded-xl"
           >
             <Text className="text-ink text-xs font-semibold">Next Question</Text>
