@@ -173,16 +173,34 @@ function formatExactDateTime(millis: number | null): string {
   });
 }
 
+type ClassTab = 'syllabus' | 'quizzes' | 'grades' | 'analytics' | 'attendance' | 'announcements';
+
+/** The `tab` route param as a tab of this screen; anything else opens Modules. */
+function tabFromParam(tab?: string): ClassTab {
+  if (tab === 'topics' || tab === 'syllabus') return 'syllabus';
+  if (tab === 'quizzes' || tab === 'grades' || tab === 'analytics' || tab === 'attendance' || tab === 'announcements') {
+    return tab;
+  }
+  return 'syllabus';
+}
+
 export default function StudentClassDetail() {
   useRequireAuth();
   const c = useThemeColors();
   const router = useRouter();
-  const { classId, tab } = useLocalSearchParams<{ classId: string; tab?: string; topic?: string }>();
+  const { classId, tab, openedAt } = useLocalSearchParams<{ classId: string; tab?: string; topic?: string; openedAt?: string }>();
   const { profile } = useAuth();
-  
+
   const [classInfo, setClassInfo] = useState<any>(null);
-  const initialTab = tab === 'topics' || tab === 'syllabus' ? 'syllabus' : tab === 'analytics' ? 'analytics' : tab === 'grades' ? 'grades' : tab === 'attendance' ? 'attendance' : tab === 'announcements' ? 'announcements' : tab === 'quizzes' ? 'quizzes' : 'syllabus';
-  const [activeTab, setActiveTab] = useState<'syllabus' | 'quizzes' | 'grades' | 'analytics' | 'attendance' | 'announcements'>(initialTab);
+  const [activeTab, setActiveTab] = useState<ClassTab>(() => tabFromParam(tab));
+  /* The tab bar keeps this screen mounted between visits, so the initial
+     state above runs once: a later visit asking for another tab -- "See How
+     This Affects My Grade" asking for Analytics -- or for another class kept
+     whatever tab was open last. Each navigation now applies its own `tab`;
+     `openedAt` lets a caller ask again for the tab it asked for before. */
+  useEffect(() => {
+    setActiveTab(tabFromParam(tab));
+  }, [classId, tab, openedAt]);
   const [loading, setLoading] = useState(true);
 
   // Syllabus / Topics State

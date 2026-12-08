@@ -223,6 +223,27 @@ export default function QuizFeedback() {
   const legacyHidesBreakdown = quiz.feedback_release == null && Boolean(quiz.prevent_backtracking);
   const showItems = visible.showItems && !legacyHidesBreakdown;
 
+  /* "See How This Affects My Grade" opens THIS class's Analytics tab. It used
+     to open the class with no tab, so it landed on Modules -- or on whatever
+     tab the class screen, kept mounted by the tab bar, last showed. The class
+     is the attempt's own; an older attempt written without one falls back to
+     the quiz's only class, and with no way to tell, to My Classes rather than
+     a /student/class/undefined screen. */
+  const gradeClassId: string | null =
+    attempt.class_id ??
+    (Array.isArray(quiz.class_ids) && quiz.class_ids.length === 1 ? quiz.class_ids[0] : quiz.class_id) ??
+    null;
+  const openGradeImpact = () => {
+    if (!gradeClassId) {
+      router.replace('/student/classes');
+      return;
+    }
+    router.replace({
+      pathname: '/student/class/[classId]',
+      params: { classId: gradeClassId, tab: 'analytics', openedAt: String(Date.now()) },
+    });
+  };
+
   return (
     <SafeAreaView className="flex-1 bg-canvas">
       <StatusBar style="auto" />
@@ -393,7 +414,7 @@ export default function QuizFeedback() {
       {/* Done Footer CTA */}
       <View className="px-6 py-4 bg-surface border-t border-hairline">
         <TouchableOpacity
-          onPress={() => router.replace(`/student/class/${attempt.class_id}`)}
+          onPress={openGradeImpact}
           className="w-full bg-accent py-4 rounded-xl items-center justify-center shadow-lg shadow-indigo-600/20"
         >
           <Text className="text-on-accent text-sm font-bold">See How This Affects My Grade</Text>
