@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Linking, Modal } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, Linking, Modal, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRequireAuth } from '../../../src/hooks/useRequireAuth';
@@ -633,6 +633,23 @@ export default function StudentClassDetail() {
     }
   };
 
+  /* Closing either contest pop-up -- Cancel, ✕, a tap on the dimmed backdrop
+     or Android's back button -- clears what was typed and attached, as
+     Cancel always did. */
+  const closeGradeContest = () => {
+    setShowContestModal(false);
+    setSelectedAssessment(null);
+    setContestReason('');
+    setContestError(null);
+    setContestEvidenceUrl(null);
+  };
+  const closeAttendanceContest = () => {
+    setSelectedAttendanceLog(null);
+    setAttendanceReason('');
+    setAttendanceError(null);
+    setAttendanceEvidenceUrl(null);
+  };
+
   if (loading) {
     return (
       <View className="flex-1 justify-center items-center bg-sunken">
@@ -1063,10 +1080,32 @@ export default function StudentClassDetail() {
               </View>
             )}
 
-            {/* Score dispute input modal (Overlay layout in tabs) */}
-            {showContestModal && selectedAssessment && (
-              <View className="bg-surface border border-accent/40 p-5 rounded-2xl mt-4 shadow-xl">
-                <Text className="text-accent-text text-xs font-bold uppercase tracking-wider mb-1">Score Dispute Form</Text>
+            {/* Score dispute form, as a pop-up sheet over the tab (tester
+                request): it used to be appended under the whole list, so
+                tapping Contest on an early row left the form off-screen. */}
+            <Modal
+              visible={showContestModal && !!selectedAssessment}
+              transparent
+              animationType="slide"
+              onRequestClose={closeGradeContest}
+            >
+              <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1">
+              <View className="flex-1 bg-black/60 justify-end">
+                <TouchableOpacity
+                  activeOpacity={1}
+                  onPress={closeGradeContest}
+                  accessibilityLabel="Close the score dispute form"
+                  className="flex-1"
+                />
+            {selectedAssessment && (
+              <View testID="grade-contest-sheet" className="bg-surface border-t border-hairline rounded-t-2xl p-5 pb-8 max-h-[90%]">
+                <ScrollView keyboardShouldPersistTaps="handled">
+                <View className="flex-row items-start justify-between">
+                  <Text className="text-accent-text text-xs font-bold uppercase tracking-wider mb-1 flex-1">Score Dispute Form</Text>
+                  <TouchableOpacity onPress={closeGradeContest} accessibilityRole="button" accessibilityLabel="Close" className="w-9 h-9 -mt-2 -mr-2 items-center justify-center">
+                    <Text className="text-ink-muted text-base font-bold">✕</Text>
+                  </TouchableOpacity>
+                </View>
                 <Text className="text-ink text-sm font-bold mt-1 mb-2 font-sans">
                   Contesting: {selectedAssessment.title}
                 </Text>
@@ -1118,20 +1157,18 @@ export default function StudentClassDetail() {
                     )}
                   </TouchableOpacity>
                   <TouchableOpacity
-                    onPress={() => {
-                      setShowContestModal(false);
-                      setSelectedAssessment(null);
-                      setContestReason('');
-                      setContestError(null);
-                      setContestEvidenceUrl(null);
-                    }}
+                    onPress={closeGradeContest}
                     className="flex-1 bg-canvas border border-hairline py-3 rounded-xl items-center"
                   >
                     <Text className="text-ink-soft text-xs font-bold">Cancel</Text>
                   </TouchableOpacity>
                 </View>
+                </ScrollView>
               </View>
             )}
+              </View>
+              </KeyboardAvoidingView>
+            </Modal>
 
           </View>
         )}
@@ -1493,10 +1530,31 @@ export default function StudentClassDetail() {
               ))
             )}
 
-            {/* Attendance contest form -- same shape as the score dispute form */}
+            {/* Attendance contest form -- a pop-up sheet, the same shape as
+                the score dispute form (tester request). */}
+            <Modal
+              visible={!!selectedAttendanceLog}
+              transparent
+              animationType="slide"
+              onRequestClose={closeAttendanceContest}
+            >
+              <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1">
+              <View className="flex-1 bg-black/60 justify-end">
+                <TouchableOpacity
+                  activeOpacity={1}
+                  onPress={closeAttendanceContest}
+                  accessibilityLabel="Close the attendance contest form"
+                  className="flex-1"
+                />
             {selectedAttendanceLog && (
-              <View className="bg-surface border border-accent/40 p-5 rounded-2xl mt-2 shadow-xl">
-                <Text className="text-accent-text text-xs font-bold uppercase tracking-wider mb-1">Attendance Contest</Text>
+              <View testID="attendance-contest-sheet" className="bg-surface border-t border-hairline rounded-t-2xl p-5 pb-8 max-h-[90%]">
+                <ScrollView keyboardShouldPersistTaps="handled">
+                <View className="flex-row items-start justify-between">
+                  <Text className="text-accent-text text-xs font-bold uppercase tracking-wider mb-1 flex-1">Attendance Contest</Text>
+                  <TouchableOpacity onPress={closeAttendanceContest} accessibilityRole="button" accessibilityLabel="Close" className="w-9 h-9 -mt-2 -mr-2 items-center justify-center">
+                    <Text className="text-ink-muted text-base font-bold">✕</Text>
+                  </TouchableOpacity>
+                </View>
                 <Text className="text-ink text-sm font-bold mt-1 mb-2 font-sans">
                   {selectedAttendanceLog.date} · marked {selectedAttendanceLog.status}
                 </Text>
@@ -1549,19 +1607,18 @@ export default function StudentClassDetail() {
                     )}
                   </TouchableOpacity>
                   <TouchableOpacity
-                    onPress={() => {
-                      setSelectedAttendanceLog(null);
-                      setAttendanceReason('');
-                      setAttendanceError(null);
-                      setAttendanceEvidenceUrl(null);
-                    }}
+                    onPress={closeAttendanceContest}
                     className="flex-1 bg-canvas border border-hairline py-3 rounded-xl items-center"
                   >
                     <Text className="text-ink-soft text-xs font-bold">Cancel</Text>
                   </TouchableOpacity>
                 </View>
+                </ScrollView>
               </View>
             )}
+              </View>
+              </KeyboardAvoidingView>
+            </Modal>
           </View>
         )}
 
