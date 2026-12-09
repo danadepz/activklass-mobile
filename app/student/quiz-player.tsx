@@ -38,6 +38,7 @@ import {
   unlockThenStart,
 } from '../../src/lib/attemptSession';
 import { ApiError, api } from '../../src/lib/api';
+import { REMEDIATION_QUIZ_STAGES } from '../../src/lib/remediationStages';
 import { useThemeColors } from '../../src/theme';
 
 /**
@@ -150,9 +151,14 @@ export default function QuizPlayer() {
     const fetchQuiz = async () => {
       try {
         const protectedAssignmentId = typeof assignmentId === 'string' ? assignmentId : null;
-        const protectedStage = typeof remediationStage === 'string' ? remediationStage : null;
+        const protectedStage = typeof remediationStage === 'string' && REMEDIATION_QUIZ_STAGES.includes(remediationStage)
+          ? remediationStage
+          : null;
         let quizData: any = null;
-        if (protectedAssignmentId && protectedStage === 'legacy' && typeof classId === 'string') {
+        // A remediation quiz (the legacy single quiz, or one of the five-stage
+        // assessments) is not in the shared quizzes collection; the server
+        // serves it only for this student's assignment and unlocked stage.
+        if (protectedAssignmentId && protectedStage && typeof classId === 'string') {
           const result = await api<{ quiz: any }>('/api/remediations/assessment-content', {
             method: 'POST',
             body: {
@@ -466,8 +472,10 @@ export default function QuizPlayer() {
             studentId: uid,
             questions,
             attemptNumber,
-            remediationContext: typeof assignmentId === 'string' && remediationStage === 'legacy'
-              ? { assignment_id: assignmentId, stage: 'legacy' }
+            // The server refuses a stage submission without this context.
+            remediationContext: typeof assignmentId === 'string' && typeof remediationStage === 'string'
+              && REMEDIATION_QUIZ_STAGES.includes(remediationStage)
+              ? { assignment_id: assignmentId, stage: remediationStage }
               : null,
           }),
       });

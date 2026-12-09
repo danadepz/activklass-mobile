@@ -19,6 +19,7 @@ import { finishedAttempts } from '../../src/lib/quizAttempts';
 import { Ionicons } from '@expo/vector-icons';
 import { useThemeColors } from '../../src/theme';
 import { api } from '../../src/lib/api';
+import { attemptRemediationStage } from '../../src/lib/remediationStages';
 
 type Explanation = {
   why_yours_is_wrong: string;
@@ -97,10 +98,11 @@ export default function QuizFeedback() {
 
           let review: { quiz?: any; correct_answers?: Record<string, string> } | null = null;
           let loadedQuiz: any = null;
-          if (attemptData.remediation_context_request?.stage === 'legacy') {
-            // A protected assessment cannot be read from the shared quiz
-            // collection after publication. The review endpoint authorizes
-            // this attempt and returns only its safe question snapshot/settings.
+          if (attemptRemediationStage(attemptData)) {
+            // A protected assessment (legacy or a five-stage one) cannot be
+            // read from the shared quiz collection after publication. The
+            // review endpoint authorizes this attempt and returns only its
+            // safe question snapshot/settings.
             review = await api(`/api/quiz_attempts/${attemptId}/review`);
             loadedQuiz = review?.quiz ?? null;
           } else {

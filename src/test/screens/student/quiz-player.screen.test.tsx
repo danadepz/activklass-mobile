@@ -28,6 +28,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native'
 import { addDoc, getDoc, getDocs } from 'firebase/firestore'
 import { renderScreen } from '../../renderScreen'
 import QuizPlayer from '../../../../app/student/quiz-player'
+import { api } from '../../../lib/api'
 
 beforeEach(() => {
   (globalThis as any).__searchParams = {}
@@ -35,6 +36,7 @@ beforeEach(() => {
   ;(getDoc as jest.Mock).mockReset().mockResolvedValue({ exists: () => false, data: () => undefined })
   ;(getDocs as jest.Mock).mockReset().mockResolvedValue({ empty: true, docs: [] })
   ;(addDoc as jest.Mock).mockClear()
+  jest.mocked(api).mockReset().mockResolvedValue({} as any)
 })
 
 describe('quiz player', () => {
@@ -57,6 +59,36 @@ describe('quiz player', () => {
     await act(async () => { fireEvent.press(screen.getByText('Start')) })
     await waitFor(() => expect(addDoc).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       class_id: 'selected-class', quiz_id: 'shared-quiz', student_id: 'test-student',
+    })))
+  })
+
+  it('a five-stage remediation assessment loads through its assignment and starts with the stage context', async () => {
+    ;(globalThis as any).__searchParams = {
+      quizId: 'q-guided', classId: 'cls-1', assignmentId: 'asg-1', remediationStage: 'guided_practice',
+    }
+    jest.mocked(api).mockImplementation((async (path: string) => path.endsWith('/assessment-content')
+      ? { quiz: {
+          id: 'q-guided', title: 'Guided Practice', status: 'published', class_ids: ['cls-1'],
+          remediation_stage: 'guided_practice',
+          questions: [{ id: 'q1', text: 'Question', qtype: 'true_false', points: 1 }],
+        } }
+      : {}) as any)
+    ;(getDoc as jest.Mock)
+      .mockResolvedValueOnce({ exists: () => true, data: () => ({ student_ids: ['test-student'] }) })
+      .mockResolvedValueOnce({ exists: () => true, data: () => ({
+        class_id: 'cls-1', status: 'in_progress', question_ids: ['q1'],
+      }) })
+
+    await renderScreen(<QuizPlayer />)
+    await waitFor(() => expect(screen.getByText('Start')).toBeTruthy())
+    expect(api).toHaveBeenCalledWith('/api/remediations/assessment-content', {
+      method: 'POST',
+      body: { assignment_id: 'asg-1', stage: 'guided_practice', quiz_id: 'q-guided', class_id: 'cls-1' },
+    })
+    await act(async () => { fireEvent.press(screen.getByText('Start')) })
+    await waitFor(() => expect(addDoc).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      quiz_id: 'q-guided',
+      remediation_context_request: { assignment_id: 'asg-1', stage: 'guided_practice' },
     })))
   })
 
