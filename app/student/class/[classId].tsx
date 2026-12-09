@@ -18,6 +18,8 @@ import { RESOURCE_META, markdownToPlain, quizTotalPoints, resourceState } from '
 import { feedbackVisibility } from '../../../src/lib/quizFeedback';
 import TaskSubmitBox from '../../../src/components/TaskSubmitBox';
 import EvidencePicker from '../../../src/components/EvidencePicker';
+import ContestStatus from '../../../src/components/ContestStatus';
+import { ALREADY_CONTESTED, Contest, canContestScore, contestFilingError, contestsByItem } from '../../../src/lib/contests';
 
 /** activklass-web lib/deliverables.js KIND_LABEL -- the same word on both. */
 const TASK_KIND_LABEL: Record<string, string> = {
@@ -228,6 +230,10 @@ export default function StudentClassDetail() {
   const [contestEvidenceBusy, setContestEvidenceBusy] = useState(false);
   const [attendanceEvidenceUrl, setAttendanceEvidenceUrl] = useState<string | null>(null);
   const [attendanceEvidenceBusy, setAttendanceEvidenceBusy] = useState(false);
+  // This student's filed contests in this class, by assessment id and by date.
+  // A filed one shows its status instead of the Contest button.
+  const [gradeContests, setGradeContests] = useState<Record<string, Contest>>({});
+  const [attendanceContests, setAttendanceContests] = useState<Record<string, Contest>>({});
 
   // Attendance State
   const [attendanceLogs, setAttendanceLogs] = useState<any[]>([]);
@@ -439,10 +445,28 @@ export default function StudentClassDetail() {
       setAttendanceLogs(list);
     });
 
+    // 5b. This student's contests, live, so a teacher's decision shows up
+    // here without reopening the class. student_id is the filter the read
+    // rule proves (the web's query too); narrowed to this class here.
+    const watchContests = (name: 'grade_contests' | 'attendance_contests', key: 'assessment_id' | 'date', set: (v: Record<string, Contest>) => void) =>
+      onSnapshot(
+        query(collection(db, name), where('student_id', '==', user.uid)),
+        (snapshot) => set(contestsByItem(
+          snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Contest),
+          classId as string,
+          key,
+        )),
+        (err) => console.error(`[StudentClass] ${name}:`, err),
+      );
+    const unsubscribeGradeContests = watchContests('grade_contests', 'assessment_id', setGradeContests);
+    const unsubscribeAttendanceContests = watchContests('attendance_contests', 'date', setAttendanceContests);
+
     // 6. Class announcements: their own effect below, because the query
     // needs the class's teacher_id from step 1.
 
     return () => {
+      unsubscribeGradeContests();
+      unsubscribeAttendanceContests();
       unsubscribeClass();
       unsubscribeSyllabus();
       unsubscribeQuizzesArray();
@@ -506,6 +530,10 @@ export default function StudentClassDetail() {
       setContestError('No active user session found. Please sign in again.');
       return;
     }
+    if (gradeContests[selectedAssessment.id]) {
+      setContestError(ALREADY_CONTESTED);
+      return;
+    }
 
     setSubmittingContest(true);
     setContestError(null);
@@ -549,9 +577,7 @@ export default function StudentClassDetail() {
       setSelectedAssessment(null);
     } catch (e: any) {
       console.error('Error submitting grade contest:', e);
-      setContestError(
-        e?.message || 'Your grade dispute could not be filed. Check your connection and try again.',
-      );
+      setContestError(contestFilingError(e, 'Your grade dispute could not be filed. Check your connection and try again.'));
     } finally {
       setSubmittingContest(false);
     }
@@ -593,12 +619,17 @@ export default function StudentClassDetail() {
       setAttendanceError('No active user session found. Please sign in again.');
       return;
     }
+    if (attendanceContests[selectedAttendanceLog.date]) {
+      setAttendanceError(ALREADY_CONTESTED);
+      return;
+    }
 
     setSubmittingAttendanceContest(true);
     setAttendanceError(null);
     try {
-      // Same id convention as activklass-web: one contest per student per day,
-      // so re-filing replaces the earlier one rather than queueing a duplicate.
+      // Same id convention as activklass-web: one contest per student per day.
+      // The rules let a student create it but not change it, so a day that
+      // already has one shows its status instead of the Contest button.
       const contestId = `${classId}_${selectedAttendanceLog.date}_${user.uid}`;
       await setDoc(doc(db, 'attendance_contests', contestId), {
         class_id: classId as string,
@@ -625,9 +656,7 @@ export default function StudentClassDetail() {
       setAttendanceEvidenceUrl(null);
     } catch (e: any) {
       console.error('Error filing attendance contest:', e);
-      setAttendanceError(
-        e?.message || 'Your attendance contest could not be filed. Check your connection and try again.',
-      );
+      setAttendanceError(contestFilingError(e, 'Your attendance contest could not be filed. Check your connection and try again.'));
     } finally {
       setSubmittingAttendanceContest(false);
     }
@@ -1049,18 +1078,22 @@ export default function StudentClassDetail() {
                       <Text className="text-ink-faint text-[10px] mt-1">Class Average: {asm.class_average ?? '—'}</Text>
                     </View>
 
-                    {/* Dispute Button */}
-                    <TouchableOpacity
-                      onPress={() => {
-                        setSelectedAssessment(asm);
-                        setContestReason('');
-                        setContestError(null);
-                        setShowContestModal(true);
-                      }}
-                      className="bg-sunken border border-hairline px-3 py-1.5 rounded-lg"
-                    >
-                      <Text className="text-ink-soft text-[10px] font-bold">Contest</Text>
-                    </TouchableOpacity>
+                    {/* A filed contest shows its outcome; otherwise the Contest button. */}
+                    {gradeContests[asm.id] ? (
+                      <ContestStatus contest={gradeContests[asm.id]} />
+                    ) : canContestScore(asm) ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          setSelectedAssessment(asm);
+                          setContestReason('');
+                          setContestError(null);
+                          setShowContestModal(true);
+                        }}
+                        className="bg-sunken border border-hairline px-3 py-1.5 rounded-lg"
+                      >
+                        <Text className="text-ink-soft text-[10px] font-bold">Contest</Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                   
                   {/* Score Bar Visualizer */}
@@ -1511,8 +1544,11 @@ export default function StudentClassDetail() {
                       </Text>
                     </View>
 
-                    {/* Upload excuse button for absent/late logs without attached documents */}
-                    {(log.status === 'absent' || log.status === 'late') && !log.excuse_url ? (
+                    {/* A filed contest shows its outcome; otherwise the Contest
+                        button on an absent/late day with no excuse attached. */}
+                    {attendanceContests[log.date] ? (
+                      <ContestStatus contest={attendanceContests[log.date]} />
+                    ) : (log.status === 'absent' || log.status === 'late') && !log.excuse_url ? (
                       <TouchableOpacity
                         onPress={() => {
                           setSelectedAttendanceLog(log);
