@@ -133,16 +133,6 @@ export function unlimitedAttempts(quiz: AttemptQuiz | null | undefined): boolean
 }
 
 /**
- * The allowance as a person should read it.
- *
- * Exists because `Infinity` reaches a template literal as the word "Infinity",
- * which is what a counter would print the moment unlimited was introduced.
- */
-export function attemptsLabel(allowed: number): string {
-  return Number.isFinite(allowed) ? String(allowed) : '∞';
-}
-
-/**
  * Attempt number a new sitting would be given.
  *
  * Every attempt ever numbered counts, discarded ones included. The number is a

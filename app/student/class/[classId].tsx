@@ -12,7 +12,8 @@ import { useThemeColors } from '../../../src/theme';
 import { formatGrade, gradeTone, gradePolicy, itemPasses, passNote } from '../../../src/lib/gradeDisplay';
 import { loadSyllabus } from '../../../src/lib/studentData';
 import { studentAnnouncementsQuery } from '../../../src/lib/studentAnnouncements';
-import { attemptsAllowedFor, attemptsLabel, finishedAttempts, openAttempt } from '../../../src/lib/quizAttempts';
+import { attemptsAllowedFor, finishedAttempts, openAttempt } from '../../../src/lib/quizAttempts';
+import { remediationLabel } from '../../../src/lib/quizLabels';
 import { STATE_BADGE, describeWindow, formatDay, formatTime, fromQuiz, parseWindowDate } from '../../../src/lib/deliverables';
 import { RESOURCE_META, markdownToPlain, quizTotalPoints, resourceState } from '../../../src/lib/scaffolding';
 import { feedbackVisibility } from '../../../src/lib/quizFeedback';
@@ -747,7 +748,7 @@ export default function StudentClassDetail() {
         >
           <View className="flex-1 pr-3">
             <Text className="text-accent-text text-[10px] font-black uppercase">
-              {quiz.status === 'closed' ? 'Closed' : 'Quiz'} · {status}
+              {quiz.status === 'closed' ? 'Closed' : remediationLabel(quiz) ?? 'Quiz'} · {status}
             </Text>
             <Text className="text-ink text-xs font-bold mt-0.5">{quiz.title}</Text>
             <Text className="text-ink-faint text-[9px] mt-1">
@@ -935,6 +936,9 @@ export default function StudentClassDetail() {
                   <View key={quiz.id} className="bg-surface border border-hairline p-5 rounded-2xl mb-4 mt-2">
                     <View className="flex-row flex-wrap items-center">
                       <Text className="text-ink text-base font-bold font-sans mr-2">{quiz.title}</Text>
+                      {remediationLabel(quiz) && (
+                        <Text className="text-accent-text text-[10px] font-bold border border-accent/30 rounded-full px-2 py-0.5 mr-2">{remediationLabel(quiz)}</Text>
+                      )}
                       {badge && (
                         <Text className="text-ink-muted text-[10px] font-bold border border-hairline rounded-full px-2 py-0.5 mr-2">{badge}</Text>
                       )}
@@ -943,7 +947,8 @@ export default function StudentClassDetail() {
                     <Text className="text-ink-faint text-[10px] mt-2">
                       {quiz.pool_enabled ? Number(quiz.pool_draw_count) || 0 : quiz.questions?.length || 0} items
                       {minutes ? ` · ${minutes} min` : ' · No time limit'}
-                      {` · Attempts ${used}/${attemptsLabel(allowed)}`}
+                      {/* Unlimited attempts: no counter, "0/∞" says nothing to a student. */}
+                      {Number.isFinite(allowed) ? ` · Attempts ${used}/${allowed}` : ''}
                     </Text>
                     {!!quiz.instructions && (
                       <Text className="text-ink-muted text-xs mt-2 leading-relaxed" numberOfLines={3}>{quiz.instructions}</Text>
