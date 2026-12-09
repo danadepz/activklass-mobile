@@ -5,14 +5,17 @@ import { useAuth } from '../context/AuthContext';
 import type { GuardianScopes } from '../lib/parent';
 import {
   GuardianLinkDoc,
+  RemovedGuardian,
   SCOPE_LABELS,
   ALL_SCOPES_ON,
+  allowGuardianReconnect,
   approveGuardianLink,
   canManageOwnLinks,
   ensureMyGuardianCode,
   getDefaultScopes,
   setDefaultScopes,
   listMyGuardians,
+  listRemovedGuardians,
   revokeGuardianLink,
   rotateMyGuardianCode,
   setGuardianLinkScopes,
@@ -40,6 +43,7 @@ export default function ParentalAccessPanel() {
 
   const [code, setCode] = useState<string | null>(null);
   const [guardians, setGuardians] = useState<GuardianLinkDoc[]>([]);
+  const [removed, setRemoved] = useState<RemovedGuardian[]>([]);
   /* What approving a guardian grants. Held on the code document because it is
      the only thing a student owns before any guardian exists. */
   const [defaults, setDefaults] = useState<GuardianScopes>(ALL_SCOPES_ON);
@@ -56,10 +60,15 @@ export default function ParentalAccessPanel() {
     try {
       // The code resolves first: the defaults live on that document.
       const issued = await ensureMyGuardianCode();
-      const [links, scopes] = await Promise.all([listMyGuardians(), getDefaultScopes(issued)]);
+      const [links, scopes, gone] = await Promise.all([
+        listMyGuardians(),
+        getDefaultScopes(issued),
+        listRemovedGuardians(issued),
+      ]);
       setCode(issued);
       setGuardians(links);
       setDefaults(scopes);
+      setRemoved(gone);
       setError(null);
     } catch (err: any) {
       setError(
@@ -154,7 +163,7 @@ export default function ParentalAccessPanel() {
   const handleRevoke = (link: GuardianLinkDoc) => {
     Alert.alert(
       'Remove this guardian?',
-      `${link.guardian_name ?? 'This guardian'} will immediately lose access to your records. They can reconnect only with a new code from you.`,
+      `${link.guardian_name ?? 'This guardian'} will immediately lose access to your records and cannot use your code again, unless you allow them to reconnect under Removed Guardians.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -167,6 +176,34 @@ export default function ParentalAccessPanel() {
               await load();
             } catch {
               Alert.alert('Could not remove', 'Please check your connection and try again.');
+            } finally {
+              setBusy(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  /* Lifts the block only: they still enter the current code, and come back
+     as pending for the student to approve or not. */
+  const handleAllowReconnect = (gone: RemovedGuardian) => {
+    const who = gone.name ?? 'This guardian';
+    Alert.alert(
+      'Allow to reconnect?',
+      `${who} will be able to enter your current code and ask to connect again. You will still choose whether to approve them.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Allow',
+          onPress: async () => {
+            if (!code) return;
+            setBusy(`removed:${gone.uid}`);
+            try {
+              await allowGuardianReconnect(code, gone.uid);
+              await load();
+            } catch {
+              Alert.alert('Could not update', 'Please check your connection and try again.');
             } finally {
               setBusy(null);
             }
@@ -351,6 +388,50 @@ export default function ParentalAccessPanel() {
             )}
           </View>
         ))
+      )}
+
+      {/* Removed guardians: blocked from redeeming the code until lifted. */}
+      {removed.length > 0 && (
+        <>
+          <Text className="text-ink-muted text-xs font-bold uppercase tracking-wider mt-6 mb-1">
+            Removed Guardians ({removed.length})
+          </Text>
+          <Text className="text-ink-faint text-[11px] leading-relaxed mb-3">
+            {canManage
+              ? "They can't use your code to connect again. Allow to reconnect lets them ask once more with your current code, and you still choose whether to approve them."
+              : "They can't use your code to connect again."}
+          </Text>
+          {removed.map((gone) => (
+            <View
+              key={gone.uid}
+              testID={`removed-guardian-${gone.uid}`}
+              className="bg-sunken border border-dashed border-hairline p-4 rounded-xl mb-3"
+            >
+              <Text className="text-ink-muted text-sm font-bold">
+                {gone.name ?? 'A guardian you removed'}
+              </Text>
+              <Text className="text-ink-faint text-[10px] mt-1">
+                {[gone.relationship_type, gone.email !== gone.name ? gone.email : null]
+                  .filter(Boolean)
+                  .join(' · ') || 'Removed'}
+              </Text>
+              {canManage && (
+                <TouchableOpacity
+                  onPress={() => handleAllowReconnect(gone)}
+                  disabled={busy === `removed:${gone.uid}`}
+                  accessibilityLabel={`Allow ${gone.name ?? 'this guardian'} to reconnect`}
+                  className="border border-hairline bg-surface py-3 rounded-xl items-center justify-center mt-3"
+                >
+                  {busy === `removed:${gone.uid}` ? (
+                    <ActivityIndicator size="small" color="#94a3b8" />
+                  ) : (
+                    <Text className="text-accent-text text-xs font-bold">Allow to Reconnect</Text>
+                  )}
+                </TouchableOpacity>
+              )}
+            </View>
+          ))}
+        </>
       )}
     </View>
   );
