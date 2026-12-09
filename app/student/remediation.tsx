@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useRequireAuth } from '../../src/hooks/useRequireAuth';
 import {
   collection,
@@ -42,6 +42,13 @@ import {
   RESOURCE_META,
 } from '../../src/lib/scaffolding';
 import { attemptsAllowedFor, finishedAttempts, openAttempt } from '../../src/lib/quizAttempts';
+import {
+  StageProgress,
+  isAssessmentStage,
+  isProgressive,
+  stageQuizId,
+} from '../../src/lib/remediationStages';
+import RemediationStages from '../../src/components/RemediationStages';
 
 interface RemediationDoc {
   id: string;
@@ -50,12 +57,15 @@ interface RemediationDoc {
   title?: string | null;
   guidance?: string | null;
   recommended_quiz_id?: string | null;
+  guided_practice_quiz_id?: string | null;
+  independent_practice_quiz_id?: string | null;
   plan_id?: string | null;
   progression_version?: number | null;
   class_id: string;
   class_label?: string | null;
   created_at?: any;
   confidence_score?: number | null;
+  [key: string]: unknown;
 }
 
 export default function StudentRemediationIndex() {
@@ -69,6 +79,7 @@ export default function StudentRemediationIndex() {
   const [syllabusByClass, setSyllabusByClass] = useState<Record<string, Syllabus | null>>({});
   const [quizzesByClass, setQuizzesByClass] = useState<Record<string, MasteryQuiz[]>>({});
   const [attemptsByQuiz, setAttemptsByQuiz] = useState<AttemptsByQuiz>({});
+  const [stageProgress, setStageProgress] = useState<Record<string, StageProgress | { error: true }>>({});
 
   // Active study note modal state
   const [activeNote, setActiveNote] = useState<Resource | null>(null);
@@ -177,6 +188,35 @@ export default function StudentRemediationIndex() {
         ];
       }
 
+      // Five-stage assignments: the server says which stage is unlocked and
+      // returns only that stage's content -- the same two calls the web's
+      // loadScaffolding makes. When the unlocked stage is an assessment its
+      // quiz is protected, so it is fetched through the assignment too.
+      const progressMap: Record<string, StageProgress | { error: true }> = {};
+      await Promise.all(remList.filter(isProgressive).map(async (row) => {
+        try {
+          const progress = await api<StageProgress>(
+            `/api/remediations/${encodeURIComponent(row.id)}/progress`,
+            { method: 'POST', body: {} },
+          );
+          progressMap[row.id] = progress;
+          const stage = progress.current_stage;
+          const quizId = stage === 'complete' ? null : stageQuizId(row, stage);
+          if (quizId && isAssessmentStage(stage)) {
+            const result = await api<{ quiz: MasteryQuiz }>('/api/remediations/assessment-content', {
+              method: 'POST',
+              body: { assignment_id: row.id, stage, quiz_id: quizId, class_id: row.class_id },
+            });
+            qzMap[row.class_id] = [
+              ...(qzMap[row.class_id] ?? []).filter((existing) => existing.id !== quizId),
+              { ...result.quiz, id: quizId, _protectedRemediationAssessment: true, assigned_to: [studentId] } as MasteryQuiz,
+            ];
+          }
+        } catch {
+          progressMap[row.id] = { error: true };
+        }
+      }));
+
       const attByQuiz: AttemptsByQuiz = {};
       (attemptsSnap?.docs ?? []).forEach((d: any) => {
         const a = { id: d.id, ...d.data() } as MasteryAttempt & { quiz_id?: string; submitted_at?: any };
@@ -193,6 +233,7 @@ export default function StudentRemediationIndex() {
       setSyllabusByClass(sylMap);
       setQuizzesByClass(qzMap);
       setAttemptsByQuiz(attByQuiz);
+      setStageProgress(progressMap);
     } catch (err) {
       console.error('[Remediation] Error loading scaffolding data:', err);
     } finally {
@@ -201,9 +242,13 @@ export default function StudentRemediationIndex() {
     }
   }, [profile?.id]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  // On focus, not just on mount: coming back from a stage assessment or the
+  // results screen must show the stage the server has now unlocked.
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -376,6 +421,28 @@ export default function StudentRemediationIndex() {
                       )}
                     </View>
 
+                    {isProgressive(rem) ? (
+                      <RemediationStages
+                        assignment={rem}
+                        progress={stageProgress[rem.id]}
+                        quizzes={classQuizzes}
+                        attemptsByQuiz={attemptsByQuiz as Record<string, any[]>}
+                        studentId={studentUid}
+                        onProgressChanged={loadData}
+                        onStartAssessment={(quizId, stage) =>
+                          router.push({
+                            pathname: '/student/quiz-player',
+                            params: {
+                              quizId,
+                              classId: rem.class_id,
+                              assignmentId: rem.id,
+                              remediationStage: stage,
+                            },
+                          })
+                        }
+                      />
+                    ) : (
+                    <>
                     {/* Section 2: From your teacher */}
                     {rem.guidance && rem.guidance.trim().length > 0 && (
                       <View className="mb-5">
@@ -613,6 +680,8 @@ export default function StudentRemediationIndex() {
                         </View>
                       )}
                     </View>
+                    </>
+                    )}
                   </View>
                 );
               })}
