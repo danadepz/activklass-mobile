@@ -28,6 +28,7 @@ import {
   getDoc,
   increment,
   serverTimestamp,
+  setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
@@ -40,23 +41,32 @@ import { FOCUS_EVENT_CAP, expiryFrom, type FocusEvent } from './quizAttempts';
  * The quiz document carries only `password_required`; the password is checked
  * by Flask, which writes the pass the attempt rule reads. A wrong password
  * throws here, so `start` never runs. Same order as the web's unlockThenStart.
+ *
+ * `needsPassword` is false when the student already holds a pass that still
+ * counts (GET /api/quizzes/{id}/pass). On a quiz that asks on every attempt the
+ * server answers with the one `attempt_id` this pass opens, handed to `start`.
  */
 export async function unlockThenStart<T>({
   quiz,
   classId,
   password,
   start,
+  needsPassword = quiz.password_required === true,
 }: {
   quiz: { id: string; password_required?: boolean };
   classId?: string | null;
   password: string;
-  start: () => Promise<T>;
+  start: (opts: { attemptId: string | null }) => Promise<T>;
+  needsPassword?: boolean;
 }): Promise<T> {
-  if (quiz.password_required === true) {
-    await api(`/api/quizzes/${quiz.id}/unlock`, { method: 'POST', body: { password, class_id: classId } });
+  if (needsPassword) {
+    const res = await api<{ attempt_id?: string | null }>(`/api/quizzes/${quiz.id}/unlock`, { method: 'POST', body: { password, class_id: classId } });
+    return start({ attemptId: res?.attempt_id ?? null });
   }
-  return start();
+  return start({ attemptId: null });
 }
+
+export const PASSWORD_CLOSED_MESSAGE = 'Password entry for this quiz has closed. Ask your teacher.';
 
 /**
  * Open an attempt and return it.
@@ -74,6 +84,7 @@ export async function startAttempt({
   questions,
   attemptNumber,
   remediationContext = null,
+  attemptId = null,
 }: {
   quiz: any;
   classId?: string | null;
@@ -81,6 +92,8 @@ export async function startAttempt({
   questions: { id: string }[];
   attemptNumber: number;
   remediationContext?: { assignment_id: string; stage: string } | null;
+  /** From the password unlock on a quiz that asks every attempt: the only id the rules accept. */
+  attemptId?: string | null;
 }) {
   // Keep the class the student actually launched from. Array order is not
   // enrollment or launch context: a shared quiz may list another class first.
@@ -99,7 +112,7 @@ export async function startAttempt({
   if (!classSnap.exists() || !classSnap.data()?.student_ids?.includes(studentId)) {
     throw new Error('You are not enrolled in this quiz class.');
   }
-  const ref = await addDoc(collection(db, 'quiz_attempts'), {
+  const attemptData = {
     quiz_id: quiz.id,
     class_id: attemptClassId,
     student_id: studentId,
@@ -116,14 +129,21 @@ export async function startAttempt({
     device_id: await getDeviceId(),
     device_kind: DEVICE_KIND,
     ...(remediationContext ? { remediation_context_request: remediationContext } : {}),
-  });
+  };
+  let ref;
+  if (attemptId) {
+    ref = doc(db, 'quiz_attempts', attemptId);
+    await setDoc(ref, attemptData);
+  } else {
+    ref = await addDoc(collection(db, 'quiz_attempts'), attemptData);
+  }
 
   const snap = await getDoc(ref);
   const startedAtMs = snap.data()?.started_at?.toMillis?.() ?? Date.now();
   const expiresAtMs = expiryFrom(startedAtMs, quiz.time_limit_minutes ?? quiz.time_limit ?? null);
   if (expiresAtMs) await updateDoc(ref, { expires_at_ms: expiresAtMs });
 
-  return { id: ref.id, ...snap.data(), expires_at_ms: expiresAtMs ?? null } as any;
+  return { id: attemptId ?? ref.id, ...snap.data(), expires_at_ms: expiresAtMs ?? null } as any;
 }
 
 /**

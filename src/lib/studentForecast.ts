@@ -20,6 +20,7 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { isPointScale } from './gradeDisplay';
 import { attendanceRateFromLog, isQuizId, quizAverageOf, quizIdOfColumn, ScoredAttempt } from './riskSignals';
+import { quizForClass } from './quizAttempts';
 import type { AttendanceSummary, EntryAssessment, StudentEntry } from './studentData';
 
 /**
@@ -110,7 +111,10 @@ export function forecastInputsFor({
     // Unknown attempts give no average -- never a zero.
     quizAverage: attempts ? quizAverageOf(byQuiz) : null,
     attempts,
-    quizzes: evidence?.quizzes ? visibleQuizzesFor(evidence.quizzes, studentId) : undefined,
+    // A quiz shared with other classes is due on this class's own deadline.
+    quizzes: evidence?.quizzes
+      ? visibleQuizzesFor(evidence.quizzes, studentId).map((q) => quizForClass(q, classId))
+      : undefined,
     assessments: withQuizLinks(entry?.assessments),
     attemptedQuizIds: attempts ? new Set(Object.keys(byQuiz)) : undefined,
     excusedQuizIds: evidence?.excused,

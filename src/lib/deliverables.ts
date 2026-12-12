@@ -13,7 +13,7 @@
  * Dates are the zone-less 'YYYY-MM-DDTHH:mm' strings a quiz or task stores,
  * read as local time exactly like canStart() in quizAttempts.ts.
  */
-import { finishedAttempts, type Attempt, type AttemptQuiz } from './quizAttempts';
+import { classDeadline, finishedAttempts, type Attempt, type AttemptQuiz } from './quizAttempts';
 
 export type DeliverableState = 'scheduled' | 'open' | 'due_today' | 'overdue' | 'closed' | 'done';
 
@@ -94,7 +94,8 @@ export function fromQuiz(
     className,
     topicId: quiz?.topic_id ?? null,
     opensAt: parseWindowDate(quiz?.opens_at),
-    dueAt: parseWindowDate(quiz?.closes_at),
+    // The class's own deadline when the teacher set one (classDeadline).
+    dueAt: parseWindowDate(classDeadline(quiz, classId)),
     closedByTeacher: quiz?.status === 'closed',
     done: finished.length > 0,
     state: 'open',
