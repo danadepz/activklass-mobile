@@ -52,8 +52,14 @@ import { useThemeColors } from '../../src/theme';
  * create an attempt under their own uid. This is a rule for honest use, the
  * same as it is on the web; server-side enforcement is a known follow-up.
  */
-function gateFor(quiz: any, attempts: any[], studentId?: string): { title: string; message: string } | null {
-  const decision = canStart({ quiz, attempts, studentId });
+function gateFor(
+  quiz: any,
+  attempts: any[],
+  studentId?: string,
+  classId?: string | null,
+): { title: string; message: string } | null {
+  // classId: a quiz shared by several classes closes on this class's own deadline.
+  const decision = canStart({ quiz, attempts, studentId, classId });
   if (decision.ok) return null;
 
   switch (decision.reason) {
@@ -205,7 +211,7 @@ export default function QuizPlayer() {
               setGate(deviceGate(elsewhere));
             } else {
               setAttempt(open);
-              setGate(gateFor(quizData, prior, uid));
+              setGate(gateFor(quizData, prior, uid, typeof classId === 'string' ? classId : null));
             }
           }
         } else {
