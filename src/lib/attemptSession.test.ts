@@ -6,12 +6,13 @@ vi.mock('firebase/firestore', () => ({
   doc: vi.fn((_db, collection, id) => ({ collection, id })),
   collection: vi.fn((_db, name) => name),
   addDoc: vi.fn(async () => ({ collection: 'quiz_attempts', id: 'attempt' })),
+  setDoc: vi.fn(async () => {}),
   getDoc: vi.fn(),
   updateDoc: vi.fn(async () => {}),
   serverTimestamp: () => 'server-time',
   arrayUnion: vi.fn(), increment: vi.fn(),
 }));
-import { addDoc, getDoc, updateDoc } from 'firebase/firestore';
+import { addDoc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { api } from './api';
 import { finishAttempt, startAttempt, unlockThenStart } from './attemptSession';
 
@@ -123,4 +124,29 @@ it('unlockThenStart: a quiz without a password never calls the server', async ()
   await unlockThenStart({ quiz: { id: 'quiz-1' }, classId: 'class-1', password: '', start });
   expect(api).not.toHaveBeenCalled();
   expect(start).toHaveBeenCalled();
+});
+
+it('unlockThenStart: every attempt -- the attempt id the server names is the one started', async () => {
+  vi.mocked(api).mockResolvedValueOnce({ ok: true, required: true, attempt_id: 'quiz-1_student_ab12' });
+  const start = vi.fn(async () => 'att');
+  await unlockThenStart({ quiz: { id: 'quiz-1', password_required: true }, classId: 'class-1', password: 'x', start });
+  expect(start).toHaveBeenCalledWith({ attemptId: 'quiz-1_student_ab12' });
+});
+
+it('unlockThenStart: a pass that still counts skips the unlock', async () => {
+  vi.mocked(api).mockClear();
+  const start = vi.fn(async () => 'att');
+  await unlockThenStart({ quiz: { id: 'quiz-1', password_required: true }, classId: 'class-1', password: '', start, needsPassword: false });
+  expect(api).not.toHaveBeenCalled();
+  expect(start).toHaveBeenCalledWith({ attemptId: null });
+});
+
+it('startAttempt: an attempt id from the unlock is written at that id, the only one the pass opens', async () => {
+  const attempt = await startAttempt({ ...input, attemptId: 'quiz_student_ab12' });
+  expect(addDoc).not.toHaveBeenCalled();
+  expect(setDoc).toHaveBeenCalledWith(
+    { collection: 'quiz_attempts', id: 'quiz_student_ab12' },
+    expect.objectContaining({ quiz_id: 'quiz', class_id: 'class-selected', status: 'in_progress' }),
+  );
+  expect(attempt.id).toBe('quiz_student_ab12');
 });

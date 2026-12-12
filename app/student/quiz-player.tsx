@@ -36,6 +36,7 @@ import {
   recordReopen,
   startAttempt,
   unlockThenStart,
+  PASSWORD_CLOSED_MESSAGE,
 } from '../../src/lib/attemptSession';
 import { ApiError, api } from '../../src/lib/api';
 import { REMEDIATION_QUIZ_STAGES } from '../../src/lib/remediationStages';
@@ -124,6 +125,10 @@ export default function QuizPlayer() {
   // T-259: typed here, checked by the server; the quiz document never holds it.
   const [quizPassword, setQuizPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  /* What GET /api/quizzes/{id}/pass said for this sitting: a pass already
+     earned still counts unless the quiz asks every attempt, and entry can have
+     closed. Null until it answers (or if it cannot): the field shows, as before. */
+  const [passCheck, setPassCheck] = useState<{ needs_password: boolean; closed: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, any>>({});
@@ -457,6 +462,19 @@ export default function QuizPlayer() {
   useEffect(() => { questionsRef.current = questions; }, [questions]);
   useEffect(() => { answersRef.current = answers; }, [answers]);
 
+  const passwordRequired = quiz?.password_required === true;
+  useEffect(() => {
+    setPassCheck(null);
+    if (!passwordRequired || typeof quizId !== 'string' || typeof classId !== 'string') return;
+    let live = true;
+    api<{ needs_password: boolean; closed: boolean }>(`/api/quizzes/${quizId}/pass?class_id=${encodeURIComponent(classId)}`)
+      .then((res) => { if (live) setPassCheck(res); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [passwordRequired, quizId, classId, attempts.length]);
+  const needsPassword = passwordRequired && passCheck?.needs_password !== false;
+  const entryClosed = needsPassword && passCheck?.closed === true;
+
   /* Writes the attempt, then hands over to the player. Nothing exists in
      Firestore until this runs, which is what lets the briefing screen be a
      real decision rather than a notice. */
@@ -471,8 +489,10 @@ export default function QuizPlayer() {
         quiz: { ...quiz, id: quizId as string },
         classId: cls,
         password: quizPassword,
-        start: () =>
+        needsPassword,
+        start: ({ attemptId }) =>
           startAttempt({
+            attemptId,
             quiz: { ...quiz, id: quizId as string },
             classId: cls,
             studentId: uid,
@@ -493,7 +513,14 @@ export default function QuizPlayer() {
       // The server's refusals (wrong password, too many tries, not set up) are
       // written for the student; anything else stays the generic line.
       const told = e instanceof ApiError && (e.status === 403 || e.status === 409 || e.status === 429 || e.code === 'network');
-      Alert.alert('Could not start', told ? (e as ApiError).message : 'The attempt could not be opened. Check your connection and try again.');
+      // A pass that stopped counting between the check and Start (the teacher
+      // changed the password) is refused by the database rule: ask again.
+      if (!needsPassword && (e as { code?: string })?.code === 'permission-denied') {
+        setPassCheck(null);
+        Alert.alert('Could not start', 'The quiz password has changed. Type the new one to start.');
+      } else {
+        Alert.alert('Could not start', told ? (e as ApiError).message : 'The attempt could not be opened. Check your connection and try again.');
+      }
     } finally {
       setStarting(false);
     }
@@ -667,7 +694,12 @@ export default function QuizPlayer() {
               </View>
             ))}
             <View className="px-5 py-5">
-              {quiz.password_required === true && (
+              {entryClosed && (
+                <View className="mb-4 px-4 py-3 rounded-xl border border-hairline bg-surface">
+                  <Text className="text-ink text-sm">{PASSWORD_CLOSED_MESSAGE}</Text>
+                </View>
+              )}
+              {needsPassword && !entryClosed && (
                 <View className="mb-4">
                   <Text className="text-ink text-sm font-bold mb-2">Quiz password</Text>
                   <View className="flex-row items-center border border-hairline rounded-xl bg-surface">
@@ -697,8 +729,8 @@ export default function QuizPlayer() {
               )}
               <TouchableOpacity
                 onPress={beginAttempt}
-                disabled={starting || (quiz.password_required === true && !quizPassword.trim())}
-                className={`py-4 rounded-xl items-center ${starting || (quiz.password_required === true && !quizPassword.trim()) ? 'opacity-60' : ''}`}
+                disabled={starting || entryClosed || (needsPassword && !quizPassword.trim())}
+                className={`py-4 rounded-xl items-center ${starting || entryClosed || (needsPassword && !quizPassword.trim()) ? 'opacity-60' : ''}`}
                 style={{ backgroundColor: '#1F8A5B' }}
               >
                 <Text className="text-white text-base font-bold">
