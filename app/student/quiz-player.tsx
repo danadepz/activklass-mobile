@@ -37,6 +37,8 @@ import {
   startAttempt,
   unlockThenStart,
   PASSWORD_CLOSED_MESSAGE,
+  PASSWORD_AGAIN_MESSAGE,
+  startNeedsPasswordAgain,
 } from '../../src/lib/attemptSession';
 import { ApiError, api } from '../../src/lib/api';
 import { REMEDIATION_QUIZ_STAGES } from '../../src/lib/remediationStages';
@@ -129,6 +131,8 @@ export default function QuizPlayer() {
      earned still counts unless the quiz asks every attempt, and entry can have
      closed. Null until it answers (or if it cannot): the field shows, as before. */
   const [passCheck, setPassCheck] = useState<{ needs_password: boolean; closed: boolean } | null>(null);
+  // Set when Start failed because the pass did not count: ask again, whatever the check said.
+  const [askAgain, setAskAgain] = useState(false);
   const [loading, setLoading] = useState(true);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, any>>({});
@@ -472,7 +476,7 @@ export default function QuizPlayer() {
       .catch(() => {});
     return () => { live = false; };
   }, [passwordRequired, quizId, classId, attempts.length]);
-  const needsPassword = passwordRequired && passCheck?.needs_password !== false;
+  const needsPassword = passwordRequired && (askAgain || passCheck?.needs_password !== false);
   const entryClosed = needsPassword && passCheck?.closed === true;
 
   /* Writes the attempt, then hands over to the player. Nothing exists in
@@ -513,11 +517,13 @@ export default function QuizPlayer() {
       // The server's refusals (wrong password, too many tries, not set up) are
       // written for the student; anything else stays the generic line.
       const told = e instanceof ApiError && (e.status === 403 || e.status === 409 || e.status === 429 || e.code === 'network');
-      // A pass that stopped counting between the check and Start (the teacher
-      // changed the password) is refused by the database rule: ask again.
-      if (!needsPassword && (e as { code?: string })?.code === 'permission-denied') {
+      // The attempt was refused because the pass did not count (the teacher
+      // changed the password, or it belonged to another attempt): ask again.
+      if (startNeedsPasswordAgain(quiz, e)) {
+        setQuizPassword('');
+        setAskAgain(true);
         setPassCheck(null);
-        Alert.alert('Could not start', 'The quiz password has changed. Type the new one to start.');
+        Alert.alert('Could not start', PASSWORD_AGAIN_MESSAGE);
       } else {
         Alert.alert('Could not start', told ? (e as ApiError).message : 'The attempt could not be opened. Check your connection and try again.');
       }

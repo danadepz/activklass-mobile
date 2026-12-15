@@ -14,7 +14,7 @@ vi.mock('firebase/firestore', () => ({
 }));
 import { addDoc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { api } from './api';
-import { finishAttempt, startAttempt, unlockThenStart } from './attemptSession';
+import { PASSWORD_AGAIN_MESSAGE, finishAttempt, startAttempt, startNeedsPasswordAgain, unlockThenStart } from './attemptSession';
 
 const input = {
   quiz: { id: 'quiz', class_ids: ['class-other', 'class-selected'] },
@@ -149,4 +149,13 @@ it('startAttempt: an attempt id from the unlock is written at that id, the only 
     expect.objectContaining({ quiz_id: 'quiz', class_id: 'class-selected', status: 'in_progress' }),
   );
   expect(attempt.id).toBe('quiz_student_ab12');
+});
+
+it('review of #31: a refused Start on a password quiz asks for the password again', () => {
+  const refused = Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+  expect(startNeedsPasswordAgain({ password_required: true }, refused)).toBe(true);
+  expect(PASSWORD_AGAIN_MESSAGE).toBe('The quiz could not start. Enter the password again.');
+  // Not on a quiz without a password, and not for the unlock's own refusals.
+  expect(startNeedsPasswordAgain({}, refused)).toBe(false);
+  expect(startNeedsPasswordAgain({ password_required: true }, Object.assign(new Error('x'), { code: 'wrong_password' }))).toBe(false);
 });

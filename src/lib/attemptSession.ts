@@ -67,6 +67,18 @@ export async function unlockThenStart<T>({
 }
 
 export const PASSWORD_CLOSED_MESSAGE = 'Password entry for this quiz has closed. Ask your teacher.';
+export const PASSWORD_AGAIN_MESSAGE = 'The quiz could not start. Enter the password again.';
+
+/**
+ * Whether a failed Start should ask for the password again: the database
+ * refused the attempt on a password quiz, so the pass it needs did not count
+ * (the teacher changed the password, or it was entered for another attempt).
+ * A refusal from the unlock itself carries the server's own message. Same rule
+ * as the web's startNeedsPasswordAgain.
+ */
+export function startNeedsPasswordAgain(quiz: { password_required?: boolean } | null | undefined, err: unknown): boolean {
+  return quiz?.password_required === true && (err as { code?: string } | null)?.code === 'permission-denied';
+}
 
 /**
  * Open an attempt and return it.
