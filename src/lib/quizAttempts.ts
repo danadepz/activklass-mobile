@@ -45,6 +45,9 @@ export interface AttemptQuiz {
   assigned_to?: string | string[] | null;
   opens_at?: string | null;
   closes_at?: string | null;
+  class_ids?: string[];
+  /** A class's own deadline; a class with no entry uses `closes_at`. */
+  class_deadlines?: Record<string, string | null | undefined> | null;
   attempts_allowed?: number | string | null;
   extra_attempts?: Record<string, number>;
   time_limit_minutes?: number | string | null;
@@ -207,19 +210,67 @@ export interface StartDecision {
 }
 
 /**
+ * Per-class deadlines (port of the web's lib/quizAttempts.js).
+ *
+ * One quiz can be assigned to several classes, each with a deadline of its
+ * own: `class_deadlines: { [classId]: 'YYYY-MM-DDTHH:mm' }`. A class with no
+ * entry keeps the quiz-wide `closes_at`, so an older quiz reads as before.
+ */
+export function classDeadline(quiz: AttemptQuiz | null | undefined, classId?: string | null): string | null {
+  const own = classId ? quiz?.class_deadlines?.[classId] : null;
+  return own || quiz?.closes_at || null;
+}
+
+/** The quiz as one class sees it: `closes_at` replaced by that class's deadline. */
+export function quizForClass<T extends AttemptQuiz>(quiz: T, classId?: string | null): T;
+export function quizForClass<T extends AttemptQuiz>(quiz: T | null | undefined, classId?: string | null): T | null | undefined;
+export function quizForClass<T extends AttemptQuiz>(quiz: T | null | undefined, classId?: string | null) {
+  if (!quiz || !classId) return quiz;
+  const due = classDeadline(quiz, classId);
+  return due === (quiz.closes_at ?? null) ? quiz : { ...quiz, closes_at: due };
+}
+
+/** Whether any assigned class has a deadline different from the quiz-wide one. */
+export function hasClassDeadlines(quiz: AttemptQuiz | null | undefined): boolean {
+  const ids = quiz?.class_ids ?? [];
+  return ids.some((id) => {
+    const own = quiz?.class_deadlines?.[id];
+    return !!own && own !== (quiz?.closes_at || null);
+  });
+}
+
+/**
+ * The last moment any assigned class can still sit the quiz, or null when at
+ * least one class has no deadline at all.
+ */
+export function latestDeadline(quiz: AttemptQuiz | null | undefined): string | null {
+  const ids: (string | null)[] = quiz?.class_ids?.length ? quiz.class_ids : [null];
+  let latest: string | null = null;
+  for (const id of ids) {
+    const due = classDeadline(quiz, id);
+    if (!due) return null;
+    if (latest === null || new Date(due).getTime() > new Date(latest).getTime()) latest = due;
+  }
+  return latest;
+}
+
+/**
  * Whether this student may begin a new attempt, and why not.
  *
  * Reasons are codes rather than sentences, so the two clients can word them in
- * their own voice while agreeing on the decision.
+ * their own voice while agreeing on the decision. `classId` picks the class's
+ * own deadline (classDeadline); without it the quiz-wide one applies.
  */
 export function canStart({
   quiz,
   attempts = [],
   studentId,
+  classId = null,
   now = Date.now(),
 }: {
   quiz?: AttemptQuiz | null;
   attempts?: Attempt[];
+  classId?: string | null;
   studentId?: string;
   now?: number;
 } = {}): StartDecision {
@@ -257,7 +308,8 @@ export function canStart({
     if (quiz?.opens_at && now < new Date(quiz.opens_at).getTime()) {
       return { ok: false, reason: 'not_open' };
     }
-    if (quiz?.closes_at && now > new Date(quiz.closes_at).getTime()) {
+    const due = classDeadline(quiz, classId);
+    if (due && now > new Date(due).getTime()) {
       return { ok: false, reason: 'closed' };
     }
   }
@@ -279,11 +331,13 @@ export function studentAccessStatus({
   quiz,
   studentId,
   attempts = [],
+  classId = null,
   now = Date.now(),
 }: {
   quiz?: AttemptQuiz | null;
   studentId?: string;
   attempts?: Attempt[];
+  classId?: string | null;
   now?: number;
 } = {}): 'locked' | 'closed' | 'open' | 'scheduled' | 'draft' {
   const locked = attempts.find((a) => a?.status === 'locked');
@@ -294,7 +348,8 @@ export function studentAccessStatus({
   if (individual === 'open') return 'open';
 
   if (quiz?.status === 'closed') return 'closed';
-  if (quiz?.closes_at && now > new Date(quiz.closes_at).getTime()) return 'closed';
+  const due = classDeadline(quiz, classId);
+  if (due && now > new Date(due).getTime()) return 'closed';
   if (quiz?.opens_at && now < new Date(quiz.opens_at).getTime()) return 'scheduled';
   if (quiz?.status && quiz.status !== 'published') return 'draft';
 
@@ -398,12 +453,14 @@ export function startBriefing({
 /**
  * Where a quiz sits in its own life, for the teacher's tabs.
  *
- * Derived rather than stored: `opens_at` and `closes_at` already say it.
+ * Derived rather than stored: `opens_at` and `closes_at` already say it. With
+ * per-class deadlines it is past only once the last class has closed.
  */
 export function lifecycleOf(quiz: AttemptQuiz | null | undefined, now: number = Date.now()): string {
   if (!quiz?.status || quiz.status === 'draft') return 'draft';
   if (quiz.status === 'closed') return 'past';
-  if (quiz.closes_at && now > new Date(quiz.closes_at).getTime()) return 'past';
+  const due = latestDeadline(quiz);
+  if (due && now > new Date(due).getTime()) return 'past';
   if (quiz.opens_at && now < new Date(quiz.opens_at).getTime()) return 'scheduled';
   return 'ongoing';
 }

@@ -15,7 +15,7 @@ import {
 } from '../../src/lib/quizGrading';
 import { feedbackVisibility } from '../../src/lib/quizFeedback';
 import { questionsOfAttempt } from '../../src/lib/quizPool';
-import { finishedAttempts } from '../../src/lib/quizAttempts';
+import { finishedAttempts, quizForClass } from '../../src/lib/quizAttempts';
 import { Ionicons } from '@expo/vector-icons';
 import { useThemeColors } from '../../src/theme';
 import { api } from '../../src/lib/api';
@@ -221,7 +221,8 @@ export default function QuizFeedback() {
      obey it on both clients; quizzes that predate it keep the old mobile
      behaviour, so turning this on cannot suddenly reveal a breakdown a teacher
      had been relying on being hidden. */
-  const visible = feedbackVisibility({ quiz, attemptCount });
+  // Results that open when the quiz closes open on the attempt's class deadline.
+  const visible = feedbackVisibility({ quiz: quizForClass(quiz, attempt.class_id), attemptCount });
   const legacyHidesBreakdown = quiz.feedback_release == null && Boolean(quiz.prevent_backtracking);
   const showItems = visible.showItems && !legacyHidesBreakdown;
 

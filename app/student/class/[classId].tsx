@@ -12,7 +12,7 @@ import { useThemeColors } from '../../../src/theme';
 import { formatGrade, gradeTone, gradePolicy, itemPasses, passNote } from '../../../src/lib/gradeDisplay';
 import { loadSyllabus } from '../../../src/lib/studentData';
 import { studentAnnouncementsQuery } from '../../../src/lib/studentAnnouncements';
-import { attemptsAllowedFor, finishedAttempts, openAttempt } from '../../../src/lib/quizAttempts';
+import { attemptsAllowedFor, finishedAttempts, openAttempt, quizForClass } from '../../../src/lib/quizAttempts';
 import { remediationLabel } from '../../../src/lib/quizLabels';
 import { STATE_BADGE, describeWindow, formatDay, formatTime, fromQuiz, parseWindowDate } from '../../../src/lib/deliverables';
 import { RESOURCE_META, markdownToPlain, quizTotalPoints, resourceState } from '../../../src/lib/scaffolding';
@@ -716,11 +716,12 @@ export default function StudentClassDetail() {
     const live = openAttempt(attempts);
     const latest = finished[finished.length - 1] ?? null;
     const allowed = attemptsAllowedFor(quiz, auth.currentUser?.uid);
-    const window = fromQuiz(quiz, { attempts });
+    const window = fromQuiz(quiz, { classId, attempts });
     const canRetake =
       !live && !!latest && quiz.status === 'published' && finished.length < allowed
       && window.state !== 'scheduled' && window.state !== 'closed';
-    const visible = feedbackVisibility({ quiz, attemptCount: finished.length });
+    // Results that open when the quiz closes open on this class's own deadline.
+    const visible = feedbackVisibility({ quiz: quizForClass(quiz, classId), attemptCount: finished.length });
     const scored = finished.filter((a: any) => a.total_score != null);
     const best = scored.length
       ? scored.reduce((top: any, a: any) => (a.total_score > top.total_score ? a : top))
@@ -916,7 +917,7 @@ export default function StudentClassDetail() {
                 const latest = finished[finished.length - 1] ?? null;
                 const allowed = attemptsAllowedFor(quiz, auth.currentUser?.uid);
                 const used = finished.length;
-                const window = fromQuiz(quiz, { attempts });
+                const window = fromQuiz(quiz, { classId, attempts });
                 const sentence = describeWindow(window);
                 const badgeWord = STATE_BADGE[window.state];
                 const badge = window.state === 'done' || !badgeWord || sentence.startsWith(badgeWord) ? null : badgeWord;
@@ -926,7 +927,7 @@ export default function StudentClassDetail() {
                 // Scores, gated by the same release rule the result screen
                 // applies -- a quiz whose teacher holds results back says why
                 // instead of leaking the number here.
-                const visible = feedbackVisibility({ quiz, attemptCount: used });
+                const visible = feedbackVisibility({ quiz: quizForClass(quiz, classId), attemptCount: used });
                 const outOf = (a: any) => a?.total_possible ?? quiz.total_possible ?? quizTotalPoints(quiz);
                 const scoredAttempts = finished.filter((a: any) => a.total_score != null);
                 const best = scoredAttempts.length
