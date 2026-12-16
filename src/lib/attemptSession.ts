@@ -73,11 +73,20 @@ export const PASSWORD_AGAIN_MESSAGE = 'The quiz could not start. Enter the passw
  * Whether a failed Start should ask for the password again: the database
  * refused the attempt on a password quiz, so the pass it needs did not count
  * (the teacher changed the password, or it was entered for another attempt).
- * A refusal from the unlock itself carries the server's own message. Same rule
- * as the web's startNeedsPasswordAgain.
+ * A refusal from the unlock itself carries the server's own message. The rules
+ * refuse an attempt for other reasons too (dropped from the class, an attempt
+ * already at that id), so `pass` -- GET /pass, read again after the refusal --
+ * must still say the password is needed; anything else is a plain start error.
+ * Same rule as the web's startNeedsPasswordAgain.
  */
-export function startNeedsPasswordAgain(quiz: { password_required?: boolean } | null | undefined, err: unknown): boolean {
-  return quiz?.password_required === true && (err as { code?: string } | null)?.code === 'permission-denied';
+export function startNeedsPasswordAgain(
+  quiz: { password_required?: boolean } | null | undefined,
+  err: unknown,
+  pass?: { needs_password?: boolean } | null,
+): boolean {
+  return quiz?.password_required === true
+    && (err as { code?: string } | null)?.code === 'permission-denied'
+    && pass?.needs_password === true;
 }
 
 /**

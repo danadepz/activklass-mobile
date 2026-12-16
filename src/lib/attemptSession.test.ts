@@ -153,8 +153,12 @@ it('startAttempt: an attempt id from the unlock is written at that id, the only 
 
 it('review of #31: a refused Start on a password quiz asks for the password again', () => {
   const refused = Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
-  expect(startNeedsPasswordAgain({ password_required: true }, refused)).toBe(true);
+  expect(startNeedsPasswordAgain({ password_required: true }, refused, { needs_password: true })).toBe(true);
   expect(PASSWORD_AGAIN_MESSAGE).toBe('The quiz could not start. Enter the password again.');
+  // Refused for another reason (dropped from the class): the pass check no
+  // longer asks, or refuses the student outright -- no password loop.
+  expect(startNeedsPasswordAgain({ password_required: true }, refused, { needs_password: false })).toBe(false);
+  expect(startNeedsPasswordAgain({ password_required: true }, refused, null)).toBe(false);
   // Not on a quiz without a password, and not for the unlock's own refusals.
   expect(startNeedsPasswordAgain({}, refused)).toBe(false);
   expect(startNeedsPasswordAgain({ password_required: true }, Object.assign(new Error('x'), { code: 'wrong_password' }))).toBe(false);

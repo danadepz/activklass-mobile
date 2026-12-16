@@ -467,14 +467,19 @@ export default function QuizPlayer() {
   useEffect(() => { answersRef.current = answers; }, [answers]);
 
   const passwordRequired = quiz?.password_required === true;
+  const fetchPassCheck = () =>
+    api<{ needs_password: boolean; closed: boolean }>(`/api/quizzes/${quizId}/pass?class_id=${encodeURIComponent(classId as string)}`);
+  // Forget the answer only for another quiz or class; a new attempt keeps the
+  // old one on screen until the refetch lands, so the field does not flash.
+  useEffect(() => { setPassCheck(null); }, [quizId, classId]);
   useEffect(() => {
-    setPassCheck(null);
     if (!passwordRequired || typeof quizId !== 'string' || typeof classId !== 'string') return;
     let live = true;
-    api<{ needs_password: boolean; closed: boolean }>(`/api/quizzes/${quizId}/pass?class_id=${encodeURIComponent(classId)}`)
+    fetchPassCheck()
       .then((res) => { if (live) setPassCheck(res); })
       .catch(() => {});
     return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passwordRequired, quizId, classId, attempts.length]);
   const needsPassword = passwordRequired && (askAgain || passCheck?.needs_password !== false);
   const entryClosed = needsPassword && passCheck?.closed === true;
@@ -519,10 +524,15 @@ export default function QuizPlayer() {
       const told = e instanceof ApiError && (e.status === 403 || e.status === 409 || e.status === 429 || e.code === 'network');
       // The attempt was refused because the pass did not count (the teacher
       // changed the password, or it belonged to another attempt): ask again.
-      if (startNeedsPasswordAgain(quiz, e)) {
+      // Ask the server again: only if it still wants the password is that the cause.
+      const fresh = quiz?.password_required === true && (e as { code?: string })?.code === 'permission-denied'
+        && typeof classId === 'string'
+        ? await fetchPassCheck().catch(() => null)
+        : null;
+      if (fresh) setPassCheck(fresh);
+      if (startNeedsPasswordAgain(quiz, e, fresh)) {
         setQuizPassword('');
         setAskAgain(true);
-        setPassCheck(null);
         Alert.alert('Could not start', PASSWORD_AGAIN_MESSAGE);
       } else {
         Alert.alert('Could not start', told ? (e as ApiError).message : 'The attempt could not be opened. Check your connection and try again.');
